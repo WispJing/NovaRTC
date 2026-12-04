@@ -12,6 +12,23 @@
   <artifactId>novartc-server</artifactId>
   <packaging>jar</packaging>
 
+  <dependencyManagement>
+    <dependencies>
+      <!-- 统一排除各 starter 传递引入的默认日志实现，避免与现有 Log4j2 冲突；仅作用于 server 模块。 -->
+      <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter</artifactId>
+        <version>${spring.boot.version}</version>
+        <exclusions>
+          <exclusion>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-logging</artifactId>
+          </exclusion>
+        </exclusions>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
   <dependencies>
     <dependency>
       <groupId>io.github.xiaotang</groupId>
