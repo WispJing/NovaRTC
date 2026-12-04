@@ -150,7 +150,7 @@ im:
   groupMembersCacheKeyPreFix: 'im:relation:group:members:'
 
 minio:
-  endpoint: http://localhost:9000
+  endpoint: http://localhost:9002
   access-key: novartc
   secret-key: novartc123456
   bucket: novartc
