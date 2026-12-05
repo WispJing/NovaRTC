@@ -8,6 +8,7 @@ import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.github.xiaotang.novartc.server.repository.mongodb.IMMessageRepository;
 import io.github.xiaotang.novartc.server.service.ChatSeqService;
 import io.github.xiaotang.novartc.server.service.MessagePersistenceService;
+import io.github.xiaotang.novartc.server.util.MinioUrlResolver;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
@@ -25,6 +26,7 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
     private final IMMessageRepository imMessageRepository;
     private final ChatSeqService chatSeqService;
     private final MessageIdUtil messageIdUtil;
+    private final MinioUrlResolver minioUrlResolver;
 
     /**
      * 持久化消息并返回补全消息编号、发送人等信息后的消息体。
@@ -49,7 +51,7 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
         imMessage.setChatId(resolveChatId(message));
         imMessage.setSenderId(message.getSender().getUserId());
         imMessage.setSenderName(message.getSender().getUsername());
-        imMessage.setSenderAvatarUrl(message.getSender().getAvatarUrl());
+        imMessage.setSenderAvatarUrl(minioUrlResolver.messageObjectKey(message.getSender().getAvatarUrl()));
         imMessage.setIsGroup(message.getIsGroup());
         imMessage.setMessageType(message.getMessageType().name());
         imMessage.setMessageText(extractMessageText(message));
@@ -119,27 +121,27 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
         switch (message.getContentCase()) {
             case TEXT_CONTENT -> content.put("text", message.getTextContent().getText());
             case IMAGE_CONTENT -> {
-                content.put("imageUrl", message.getImageContent().getImageUrl());
+                content.put("imageUrl", minioUrlResolver.messageObjectKey(message.getImageContent().getImageUrl()));
                 content.put("imageDescription", message.getImageContent().getImageDescription());
             }
             case TEXT_AND_IMAGE_CONTENT -> {
                 content.put("text", message.getTextAndImageContent().getTextContent().getText());
-                content.put("imageUrl", message.getTextAndImageContent().getImageContent().getImageUrl());
+                content.put("imageUrl", minioUrlResolver.messageObjectKey(message.getTextAndImageContent().getImageContent().getImageUrl()));
                 content.put("imageDescription", message.getTextAndImageContent().getImageContent().getImageDescription());
             }
             case FILE_CONTENT -> {
-                content.put("fileUrl", message.getFileContent().getFileUrl());
+                content.put("fileUrl", minioUrlResolver.messageObjectKey(message.getFileContent().getFileUrl()));
                 content.put("fileName", message.getFileContent().getFileName());
                 content.put("fileSize", message.getFileContent().getFileSize());
                 content.put("contentType", message.getFileContent().getContentType());
             }
             case VIDEO_CONTENT -> {
-                content.put("videoUrl", message.getVideoContent().getVideoUrl());
+                content.put("videoUrl", minioUrlResolver.messageObjectKey(message.getVideoContent().getVideoUrl()));
                 content.put("fileName", message.getVideoContent().getFileName());
                 content.put("fileSize", message.getVideoContent().getFileSize());
             }
             case AUDIO_CONTENT -> {
-                content.put("audioUrl", message.getAudioContent().getAudioUrl());
+                content.put("audioUrl", minioUrlResolver.messageObjectKey(message.getAudioContent().getAudioUrl()));
                 content.put("fileName", message.getAudioContent().getFileName());
                 content.put("fileSize", message.getAudioContent().getFileSize());
                 content.put("durationSeconds", message.getAudioContent().getDurationSeconds());

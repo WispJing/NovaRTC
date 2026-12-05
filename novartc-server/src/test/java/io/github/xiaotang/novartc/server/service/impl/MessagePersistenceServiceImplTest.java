@@ -1,7 +1,9 @@
 package io.github.xiaotang.novartc.server.service.impl;
 
 import io.github.xiaotang.novartc.common.util.MessageIdUtil;
+import io.github.xiaotang.novartc.server.config.MinioProperties;
 import io.github.xiaotang.novartc.server.entity.mongodb.IMMessage;
+import io.github.xiaotang.novartc.server.util.MinioUrlResolver;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.github.xiaotang.novartc.server.repository.mongodb.IMMessageRepository;
 import io.github.xiaotang.novartc.server.service.ChatSeqService;
@@ -35,8 +37,10 @@ class MessagePersistenceServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        MinioProperties properties = new MinioProperties();
+        properties.setBucket("novartc");
         persistenceService = new MessagePersistenceServiceImpl(
-                imMessageRepository, chatSeqService, messageIdUtil);
+                imMessageRepository, chatSeqService, messageIdUtil, new MinioUrlResolver(properties));
         when(chatSeqService.nextSeq("chat-1")).thenReturn(10L);
         when(messageIdUtil.nextId()).thenReturn(1L);
     }
@@ -54,6 +58,25 @@ class MessagePersistenceServiceImplTest {
                         .setUserId("U1001")
                         .setUsername("tester")
                         .build());
+    }
+
+    @Test
+    void persistShouldStoreImageAndAvatarAsObjectKeys() {
+        ChatMessage.MsgBody message = baseSingle(ChatMessage.MessageType.IMAGE)
+                .setSender(ChatMessage.User.newBuilder().setUserId("U1001").setUsername("tester")
+                        .setAvatarUrl("http://localhost:9002/novartc/avatar/a.jpg").build())
+                .setImageContent(ChatMessage.ImageContent.newBuilder()
+                        .setImageUrl("http://localhost:9002/novartc/image/a.png").build())
+                .build();
+
+        ChatMessage.MsgBody dispatched = persistenceService.persist(message, "U1001");
+
+        ArgumentCaptor<IMMessage> captor = ArgumentCaptor.forClass(IMMessage.class);
+        verify(imMessageRepository).insert(captor.capture());
+        assertThat(captor.getValue().getSenderAvatarUrl()).isEqualTo("avatar/a.jpg");
+        assertThat(captor.getValue().getContentJson()).contains("\"imageUrl\":\"image/a.png\"");
+        assertThat(dispatched.getImageContent().getImageUrl())
+                .isEqualTo("http://localhost:9002/novartc/image/a.png");
     }
 
     @Test
@@ -77,7 +100,7 @@ class MessagePersistenceServiceImplTest {
         assertThat(entity.getMessageId()).isEqualTo("1");
         assertThat(entity.getMessageType()).isEqualTo("FILE");
         assertThat(entity.getContentJson())
-                .contains("\"fileUrl\":\"http://localhost:9000/novartc/file/a.pdf\"")
+                .contains("\"fileUrl\":\"file/a.pdf\"")
                 .contains("\"fileName\":\"a.pdf\"")
                 .contains("\"contentType\":\"application/pdf\"");
     }
@@ -99,7 +122,7 @@ class MessagePersistenceServiceImplTest {
         IMMessage entity = captor.getValue();
         assertThat(entity.getMessageType()).isEqualTo("VIDEO");
         assertThat(entity.getContentJson())
-                .contains("\"videoUrl\":\"http://localhost:9000/novartc/video/b.mp4\"")
+                .contains("\"videoUrl\":\"video/b.mp4\"")
                 .contains("\"fileName\":\"b.mp4\"");
     }
 
@@ -121,7 +144,7 @@ class MessagePersistenceServiceImplTest {
         IMMessage entity = captor.getValue();
         assertThat(entity.getMessageType()).isEqualTo("AUDIO");
         assertThat(entity.getContentJson())
-                .contains("\"audioUrl\":\"http://localhost:9000/novartc/audio/c.wav\"")
+                .contains("\"audioUrl\":\"audio/c.wav\"")
                 .contains("\"durationSeconds\":9");
     }
 }

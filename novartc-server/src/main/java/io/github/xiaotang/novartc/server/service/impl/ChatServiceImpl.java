@@ -445,14 +445,14 @@ public class ChatServiceImpl implements ChatService {
         vo.setTargetUserId(message.getTargetUserId());
         vo.setSenderId(message.getSenderId());
         vo.setSenderName(message.getSenderName());
-        vo.setSenderAvatarUrl(message.getSenderAvatarUrl());
+        vo.setSenderAvatarUrl(minioUrlResolver.resolve(message.getSenderAvatarUrl()));
         vo.setMessageType(message.getMessageType());
         vo.setMessageText(message.getMessageText());
         vo.setRecalled(Boolean.TRUE.equals(message.getRecalled()));
         vo.setServerTime(message.getServerTime());
         vo.setClientTime(message.getClientTime());
         if (StringUtils.isNotBlank(message.getContentJson())) {
-            vo.setContent(JacksonUtil.toObject(message.getContentJson(), Object.class));
+            vo.setContent(minioUrlResolver.resolveMessageContent(JacksonUtil.toObject(message.getContentJson(), Object.class)));
         }
 
         if (StringUtils.equals(message.getSenderId(), currentUserId)) {

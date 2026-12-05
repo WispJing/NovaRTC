@@ -6,6 +6,9 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * 将数据库中的 MinIO 对象 key 转换为当前环境的公共访问地址。
@@ -49,6 +52,38 @@ public class MinioUrlResolver {
         } catch (IllegalArgumentException e) {
             return null;
         }
+    }
+
+    /** 消息持久化只接受本应用桶内资源，数据库中只保存对象 key。 */
+    public String messageObjectKey(String value) {
+        if (StringUtils.isBlank(value)) {
+            return value;
+        }
+        if (value.startsWith("//") || (!isAbsoluteUrl(value) && value.contains(":"))) {
+            throw new IllegalArgumentException("消息资源地址格式无效");
+        }
+        String key = resolveObjectKey(value);
+        if (!isAbsoluteUrl(value)) {
+            key = StringUtils.removeStart(key, minioProperties.getBucket() + "/");
+        }
+        if (StringUtils.isBlank(key)) {
+            throw new IllegalArgumentException("消息资源必须是本应用存储桶中的对象");
+        }
+        return key;
+    }
+
+    /** 历史消息中只解析资源字段，兼容旧完整 URL 和新的对象 key。 */
+    public Object resolveMessageContent(Object content) {
+        if (!(content instanceof Map<?, ?> source)) {
+            return content;
+        }
+        Map<Object, Object> resolved = new LinkedHashMap<>(source);
+        for (String field : List.of("imageUrl", "fileUrl", "videoUrl", "audioUrl")) {
+            if (resolved.get(field) instanceof String value) {
+                resolved.put(field, resolve(value));
+            }
+        }
+        return resolved;
     }
 
     private boolean isAbsoluteUrl(String value) {
