@@ -475,13 +475,13 @@ public class AdminConsoleService {
         vo.setTargetUserId(message.getTargetUserId());
         vo.setSenderId(message.getSenderId());
         vo.setSenderName(message.getSenderName());
-        vo.setSenderAvatarUrl(minioUrlResolver.resolve(message.getSenderAvatarUrl()));
+        vo.setSenderAvatarUrl(message.getSenderAvatarUrl());
         vo.setMessageType(message.getMessageType());
         vo.setMessageText(message.getMessageText());
         vo.setServerTime(message.getServerTime());
         vo.setClientTime(message.getClientTime());
         if (StringUtils.isNotBlank(message.getContentJson())) {
-            vo.setContent(minioUrlResolver.resolveMessageContent(JacksonUtil.toObject(message.getContentJson(), Object.class)));
+            vo.setContent(JacksonUtil.toObject(message.getContentJson(), Object.class));
         }
         vo.setRead(superAdmin ? Boolean.FALSE : readIds.contains(message.getMessageId()));
         return vo;

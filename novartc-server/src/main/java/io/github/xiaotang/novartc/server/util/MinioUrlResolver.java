@@ -39,7 +39,7 @@ public class MinioUrlResolver {
             return null;
         }
         if (!isAbsoluteUrl(value)) {
-            return StringUtils.removeStart(value, "/");
+            return StringUtils.removeStart(StringUtils.removeStart(value, "/"), minioProperties.getBucket() + "/");
         }
         try {
             String path = URI.create(value).getPath();
@@ -69,7 +69,7 @@ public class MinioUrlResolver {
         if (StringUtils.isBlank(key)) {
             throw new IllegalArgumentException("消息资源必须是本应用存储桶中的对象");
         }
-        return key;
+        return minioProperties.getBucket() + "/" + key;
     }
 
     /** 历史消息中只解析资源字段，兼容旧完整 URL 和新的对象 key。 */
