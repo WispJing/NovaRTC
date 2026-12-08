@@ -280,9 +280,16 @@ public class HermesService {
             long deadline = System.currentTimeMillis() + properties.getRuntime().getDeadlineSeconds() * 1000L;
             var scope = conversation.scope(chatId);
             String memoryGeneration = memory.generation(scope, deadline);
-            if (access.optedOut(chatId, source.getSenderId()) || !generation.equals(access.generation(chatId))
-                    || Boolean.TRUE.equals(chat.find(messageId).getRecalled())) return;
-            memory.add(scope, messageId, source.getSenderId(), source.getMessageText(), memoryGeneration, deadline);
+            // 排队和远程 generation 查询期间成员、消息或策略可能变化；写入前重新读取并闭锁。
+            IMMessage current = chat.find(messageId);
+            var currentPolicy = access.policy(chatId);
+            if (!chat.valid(current) || !chatId.equals(current.getChatId())
+                    || !source.getSenderId().equals(current.getSenderId())
+                    || !source.getMessageText().equals(current.getMessageText())
+                    || currentPolicy == null || !currentPolicy.isMemoryWrite() || access.memoryBlocked(chatId)
+                    || access.optedOut(chatId, current.getSenderId()) || !generation.equals(access.generation(chatId))
+                    || !texts.memoryCandidate(current.getMessageText())) return;
+            memory.add(scope, messageId, current.getSenderId(), current.getMessageText(), memoryGeneration, deadline);
             metrics.counter("hermes.memory.writes").increment();
         } catch (RuntimeException failure) {
             fail("memory_write");

@@ -67,9 +67,10 @@ public class HermesConversation {
             if (!Double.isFinite(difficulty) || difficulty < 0 || difficulty > 1) throw new IllegalArgumentException("difficulty");
             boolean continuation = followup != null && followup.turns() > 0
                     && followup.speakerId().equals(target.getSenderId()) && json.path("followup").asBoolean(false);
+            boolean ownProfileQuestion = texts.ownProfileQuestion(target.getMessageText());
             return new Decision(direct || json.path("join").booleanValue(), continuation,
-                    json.path("needsSearch").booleanValue(), json.path("query").asText(""), difficulty,
-                    json.path("clarification").asText(""));
+                    !ownProfileQuestion && json.path("needsSearch").booleanValue(), json.path("query").asText(""), difficulty,
+                    ownProfileQuestion ? "" : json.path("clarification").asText(""));
         } catch (RuntimeException failure) {
             metrics.counter("hermes.failures", "stage", "router").increment();
             // 点名仅允许无工具保守回答；被动判定错误时沉默。
@@ -80,7 +81,8 @@ public class HermesConversation {
     public Answer answer(IMMessage target, List<IMMessage> history, HermesProperties.GroupPolicy policy,
                          Decision decision, long deadline) {
         String chatId = target.getChatId();
-        if (!decision.clarification().isBlank()) {
+        String askedName = texts.askedName(target.getMessageText());
+        if (!decision.clarification().isBlank() && askedName.isEmpty()) {
             String question = decision.clarification().strip();
             if (question.length() <= 300 && !texts.sensitive(question) && texts.safeReply(question)
                     && !question.contains("http")) return new Answer(question, "curious", List.of());
@@ -89,13 +91,23 @@ public class HermesConversation {
         List<String> recalled = new ArrayList<>();
         List<String> memorySources = new ArrayList<>();
         boolean memoryUnavailable = false;
+        boolean recognizedOwnName = false;
         if (properties.getMemory().isEnabled() && policy.isMemoryRead() && !access.memoryBlocked(chatId)
                 && state.reserve(chatId, properties.getBudget().getMemoryUnits())) {
             try {
+                if (access.optedOut(chatId, target.getSenderId()) || !access.member(chatId, target.getSenderId())) {
+                    throw new IllegalStateException("Memory access unavailable");
+                }
                 int chars = 0;
-                for (MemoryPort.Entry entry : memory.search(scope(chatId), texts.redact(target.getMessageText()),
-                        properties.getMemory().getTopK(), deadline)) {
-                    if (access.optedOut(chatId, entry.speakerId()) || !access.member(chatId, entry.speakerId())) continue;
+                // 姓名询问与自我介绍的语义相似度可能很低，按服务端确定的目标发言者列举。
+                List<MemoryPort.Entry> candidates = (texts.ownProfileQuestion(target.getMessageText()) || !askedName.isEmpty())
+                        ? memory.list(scope(chatId), target.getSenderId(), deadline)
+                        : memory.search(scope(chatId), texts.redact(target.getMessageText()),
+                                properties.getMemory().getTopK(), deadline);
+                for (MemoryPort.Entry entry : candidates) {
+                    // 群内不将其他人的长期记忆提供给当前发言者。
+                    if (!target.getSenderId().equals(entry.speakerId())
+                            || access.optedOut(chatId, entry.speakerId()) || !access.member(chatId, entry.speakerId())) continue;
                     boolean sourceValid = !entry.sourceMessageIds().isEmpty();
                     for (String source : entry.sourceMessageIds()) {
                         IMMessage original = chat.find(source);
@@ -108,6 +120,15 @@ public class HermesConversation {
                     if (!sourceValid || texts.sensitive(entry.text())) continue;
                     chars += entry.text().length();
                     if (chars > properties.getMemory().getMaxChars()) break;
+                    if (!askedName.isEmpty() && entry.text().contains(askedName)) {
+                        // 仅用当前发言者的明确自我介绍作为身份线索，不能从转述推断。
+                        for (String source : entry.sourceMessageIds()) {
+                            String originalText = chat.find(source).getMessageText();
+                            String name = java.util.regex.Pattern.quote(askedName);
+                            if (originalText != null && originalText.matches("(?s).*(?:^|[\\s,，。！!])(?:我叫|我名叫|我的名字是|我的名字叫|叫我)\\s*"
+                                    + name + "(?:[\\s,，。！!？?]|$).*")) recognizedOwnName = true;
+                        }
+                    }
                     recalled.add("用户[" + entry.speakerId() + "]的事实: " + entry.text());
                     memorySources.addAll(entry.sourceMessageIds());
                 }
@@ -115,13 +136,20 @@ public class HermesConversation {
                 // 权限/来源校验中途失败时也不能使用之前部分加载的记忆。
                 recalled.clear();
                 memorySources.clear();
+                recognizedOwnName = false;
                 memoryUnavailable = true;
                 metrics.counter("hermes.failures", "stage", "memory_read").increment();
             }
         }
+        if (!recognizedOwnName && !decision.clarification().isBlank()) {
+            String question = decision.clarification().strip();
+            if (question.length() <= 300 && !texts.sensitive(question) && texts.safeReply(question)
+                    && !question.contains("http")) return new Answer(question, "curious", List.of());
+            return null;
+        }
         List<SearchResult> evidence = List.of();
-        boolean unverified = decision.needsSearch();
-        if (decision.needsSearch() && policy.isSearchEnabled() && properties.getSearch().isEnabled()) {
+        boolean unverified = decision.needsSearch() && !recognizedOwnName;
+        if (unverified && policy.isSearchEnabled() && properties.getSearch().isEnabled()) {
             String query = texts.redact(decision.query()).strip();
             // 禁止路由器把身份信息放进搜索请求。外部搜索只接受去身份的公共主题。
             if (!query.isBlank() && !texts.sensitive(query) && !query.contains(properties.getBotId())
@@ -155,6 +183,10 @@ public class HermesConversation {
                 + "\n当前日期时间=" + Instant.now().atZone(ZoneId.of(policy.getTimeZone()))
                 + (memoryUnavailable ? "\n长期记忆暂不可用，不可自称记得以前发生的事。" : "")
                 + (evidence.isEmpty() ? "\n本轮没有联网证据，不能声称搜索过；若问题依赖当前事实，必须说明无法核实。" : "");
+        system += "\n记忆按发言者ID归属，只有明确自述的姓名或称呼才属于该发言者；不要把提到的其他人的姓名当作其姓名。"
+                + "姓名或喜好没有可靠依据时坦诚不确定并可询问，不能猜测；记忆缺失或不可用不代表第一次见面。"
+                + "群聊中只针对当前发言者使用其个人记忆，不主动披露其他人的个人信息。"
+                + (recognizedOwnName ? "\n当前问题中的名字与当前发言者先前的明确自述一致，请结合记忆回答，不要虚构其他身份。" : "");
         String userData = JacksonUtil.toJson(java.util.Map.of("chat", chat.context(history), "memory", recalled,
                 "evidence", evidence, "targetSpeaker", target.getSenderId(), "targetMessage", texts.redact(target.getMessageText())));
         Completion response;

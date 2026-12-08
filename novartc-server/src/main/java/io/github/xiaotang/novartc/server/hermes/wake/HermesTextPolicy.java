@@ -67,10 +67,30 @@ public class HermesTextPolicy {
     }
 
     public boolean memoryCandidate(String text) {
-        if (text == null || text.length() < 5 || text.length() > 1500 || sensitive(text)) return false;
+        if (text == null || text.length() < 3 || text.length() > 1500 || sensitive(text)) return false;
         if (text.contains("?") || text.contains("？") || text.contains("他说") || text.contains("她说")
                 || text.contains("假如") || text.contains("开玩笑") || text.contains("http")) return false;
         // 保守的明确事实入口：其余聊天依然可用于短期上下文，但不自动长期记录。
-        return text.matches("(?s).*(我喜欢|我不喜欢|我不喝|我不吃|我的偏好|我习惯|我希望|请记住|记住我|本群约定|群里约定).*" );
+        return text.matches("(?s).*(我喜欢|我不喜欢|我不喝|我不吃|我的偏好|我习惯|我希望|请记住|记住我|本群约定|群里约定|我叫|我的名字是|我的名字叫|我名叫|叫我).*" );
+    }
+
+    /** 只识别清晰分隔的“名字是谁”，不以模型生成的身份作为检索条件。 */
+    public String askedName(String text) {
+        if (text == null) return "";
+        var match = Pattern.compile("(?:^|[\\s,，:：])([\\p{IsHan}a-zA-Z0-9_]{1,20})是谁(?:[?？。！!]|$)").matcher(text.strip());
+        return match.find() ? match.group(1) : "";
+    }
+
+    /** 自我身份和偏好询问按当前发言者检索，避免被同群其他人的搜索结果挤掉。 */
+    public boolean ownProfileQuestion(String text) {
+        if (text == null) return false;
+        return ownNameQuestion(text) || text.matches("(?s).*(我是谁|我喜欢什么|我不喜欢什么|我的喜好|我的偏好|我爱吃什么|我不吃什么|我爱喝什么|我不喝什么).*");
+    }
+
+    /** 自己的姓名询问需要按发言者列举，而非依赖语义搜索命中。 */
+    public boolean ownNameQuestion(String text) {
+        if (text == null) return false;
+        return text.matches("(?s).*(我叫什么|我的名字|我的姓名|我名字|我姓名|记得我叫|记得我的名字|知道我叫).*" )
+                && text.matches("(?s).*(什么|多少|谁|吗|么|记得|知道|[?？]).*");
     }
 }
