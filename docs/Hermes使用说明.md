@@ -8,7 +8,7 @@
 
 - `server.hermes` 独立分包；持久化后提交内存事件，供应商请求不在 Netty/IM 业务线程执行。
 - Redis 共享群窗口（默认静默3秒、最多10秒），以入窗 generation 防止停用再启用后旧任务复活。
-- 直接点名、同一用户的语义续问、被动参与；被动开关由服务端白名单和登录管理员授权双重限制。
+- 直接点名、同一用户的语义续问、被动参与；被动开关就写在 `application-hermes.yml` 的 `groups.<chatId>.passive-enabled`，改完重启即生效，登录经理可用受控接口现场关闭（Mongo 只收窄）。
 - 一次 router 调用同时判断参与、搜索和难度；reply/escalate 独立端点与密钥。默认难度阈值0.7；升级模型临时失败可在预算/deadline内降级一次，不做无限重试。
 - 人格配置、受限情绪状态（30分钟过期）、JSON 输出校验，拒绝把推理/原始JSON直接发群。
 - Tavily 最多一次搜索、五条证据；来源ID由服务端映射成真实URL；查询脱敏及群隔离短缓存。
@@ -40,7 +40,7 @@ im:
       "实际chatId":
         enabled: true
         manager-ids: ["受委托的真实群员ID"]
-        passive-enabled: true       # 运维允许上界，还需管理员HTTP显式开启
+        passive-enabled: true       # 该群被动插话总开关，改这里即可
         wake-mode: HYBRID           # MENTION / PASSIVE / HYBRID
         passive-probability: 0.5
         keywords: [Java, 音乐]
@@ -95,7 +95,7 @@ docker compose up -d --build hermes-memory hermes-qdrant
 | POST `/memory/mine/delete` | `{"confirmation":"DELETE_MY_MEMORY"}`，逻辑删除本人并退出记忆 |
 | POST `/memory/clear` | 管理员 `{"confirmation":"CLEAR_GROUP_MEMORY"}`，清空本群逻辑记忆 |
 
-首次开放被动参与：运维配置passive-enabled=true后，由授权经理PUT `/policy` 发送 `{"passiveEnabled":true}`。暂停可PUT `{"enabled":false}`；再次启用 `{"enabled":true}`，旧窗口不会复活。
+被动插话开关位于 yml 的 `groups.<chatId>.passive-enabled`：改成 `true` 并重启后端即开始被动参与，无需先调接口；配置为 `false` 的群，PUT `{"passiveEnabled":true}` 仍会被拒（`updatePolicy` 保持配置上界）。群内经理想临时安静，PUT `{"passiveEnabled":false}` 现闭生效，`true` 只表示撤销现场关闭。整体暂停 PUT `{"enabled":false}`；再启用 `{"enabled":true}`，旧窗口不会复活。注意这取消了“入群同意”这一步：对外运营前需确认符合你的合规口径，成员仍只拥有记忆退出与经理关闭两条途径。
 
 记忆删除操作由独立控制锁串行，Mongo操作token做CAS；失败保留隐私拒绝或组记忆屏蔽，不能由旧请求成功回调覆盖新删除。HTTP完成表示逻辑删除生效，远端物理清理异步完成，备份另受保留期限约束。group clear失败应重试同一控制动作，不手工删除tombstone。
 

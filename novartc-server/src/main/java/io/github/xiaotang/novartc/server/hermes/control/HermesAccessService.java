@@ -184,9 +184,8 @@ public class HermesAccessService {
         Document document = control(chatId);
         GroupPolicy result = new GroupPolicy();
         result.setEnabled(configured.isEnabled() && permitted(document, "enabled"));
-        // 被动插话需要经理经受控接口显式开启；仅部署白名单不能默认取得群内同意。
-        result.setPassiveEnabled(configured.isPassiveEnabled() && document != null
-                && Boolean.TRUE.equals(document.getBoolean("passiveEnabled")));
+        // 被动插话开关以 yml 的 im.hermes.groups.<chatId>.passive-enabled 为准；Mongo 只能把它收窄为 false。
+        result.setPassiveEnabled(configured.isPassiveEnabled() && permitted(document, "passiveEnabled"));
         result.setSearchEnabled(configured.isSearchEnabled() && permitted(document, "searchEnabled"));
         boolean blocked = document != null && Boolean.TRUE.equals(document.getBoolean("memoryBlocked"));
         result.setMemoryRead(!blocked && configured.isMemoryRead() && permitted(document, "memoryRead"));

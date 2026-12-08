@@ -4,7 +4,7 @@
 
 - `hermes_control`：每个 environment + botId + chatId 一个文档，复合作用域编码为 `_id`，利用 MongoDB 自带 `_id` 唯一索引；保存功能开关、随机 UUID generation、memoryBlocked、UTC updatedAt。
 - `hermes_privacy`：再加 userId 的 `_id`；保存 optout。**不创建 TTL 索引、不自动清除此同意状态**。两个集合均需持久化、备份、最小权限账号；集合/字段类型读取错误不能当作“没有拒绝”。没有引入 MySQL 表或生成代码。
-- 配置群白名单及功能开关是上界，Mongo 只能缩小授权。控制文档确实不存在时采用配置初始开关，generation 返回固定 `0`；被动插话额外要求 Mongo `passiveEnabled=true`，需授权经理经 HTTP 显式开启，不能仅因运维配置允许就开始插话。Mongo 不可用时直接失败，不回退配置默认同意。
+- 配置群白名单及功能开关是上界，Mongo 只能缩小授权。控制文档确实不存在时采用配置初始开关，generation 返回固定 `0`；被动插话同样以配置 `im.hermes.groups.<chatId>.passive-enabled` 为准：置 true 即刻生效，不再额外要求 Mongo 里有同意记录；授权经理可用 `PUT /policy {"passiveEnabled":false}` 现闭环掉，Mongo 只承担收窄。Mongo 不可用时直接失败，不回退配置默认同意。
 - policy更新与隐私控制使用UUID，旧任务发送/记忆写入前必须重新比较generation。清空先beginMemoryClear，持久屏蔽、generation与operation token在同次Mongo更新生效；sidecar确认逻辑删除后，finishMemoryClear按operation做CAS解除。独立Redis控制锁串行化记忆操作，owner失效不解除屏蔽。删除失败保持屏蔽，policy将memoryRead/memoryWrite都设为false。
 - opt-out与恢复都先beginPrivacy持久true及operation token，跨服务成功后finishPrivacy按token CAS到最终状态；旧操作回调不能覆盖新请求。在途记忆写入重新查询当前opt-out及群generation，不能只依赖入队快照。
 - 群记录没有 owner/role。平台管理员用 ImUser.isAdmin 判断；配置 managerIds 仅是委托名单，普通委托经理必须仍是群成员。成员表 groupId 指向群记录主键，不是 chatId。
