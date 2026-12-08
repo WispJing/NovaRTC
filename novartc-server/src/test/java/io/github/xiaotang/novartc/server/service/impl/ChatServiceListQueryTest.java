@@ -77,7 +77,8 @@ class ChatServiceListQueryTest {
         chatService = new ChatServiceImpl(
                 imUserService, imSingleChatService, imGroupChatService, imGroupMemberService,
                 imMessageRepository, imReadStatusRepository, userRouteService, chatDispatchService,
-                imFileMapper, minioUtil, new MinioProperties(), minioUrlResolver
+                imFileMapper, minioUtil, new MinioProperties(), minioUrlResolver,
+                org.mockito.Mockito.mock(io.github.xiaotang.novartc.server.hermes.application.HermesService.class)
         );
     }
 

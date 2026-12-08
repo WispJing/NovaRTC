@@ -5,8 +5,72 @@ name: novartc
 networks:
   novartc-net:
     driver: bridge
+  hermes-memory-internal:
+    internal: true
+  hermes-provider-egress:
+    driver: bridge
 
 services:
+  # Hermes 记忆依赖：默认随主 Compose 启动；Qdrant 仅内部网络，不发布宿主端口。
+  hermes-qdrant:
+    image: qdrant/qdrant:v1.14.1
+    restart: unless-stopped
+    # 自动读取 hermes/.env（含 QDRANT__SERVICE__API_KEY），无需 --env-file。
+    env_file:
+      - ./hermes/.env
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+      TZ: UTC
+    volumes:
+      - ./hermes/data/qdrant:/qdrant/storage
+    networks:
+      - hermes-memory-internal
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    # 不发布Qdrant宿主端口，readiness由记忆服务的鉴权集合请求检查。
+  hermes-memory:
+    image: novartc/hermes-memory:mem0-0.1.114-adapter-1
+    build:
+      context: ./hermes/mem0_service
+    restart: unless-stopped
+    depends_on:
+      hermes-qdrant:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${MEMORY_PORT:-8088}:8080"
+    # 密钥与供应商配置全部来自 hermes/.env（自动加载，无需 --env-file）。
+    env_file:
+      - ./hermes/.env
+    environment:
+      QDRANT_URL: http://hermes-qdrant:6333
+      STATE_DIR: /state
+      MEM0_TELEMETRY: "false"
+      TZ: UTC
+    volumes:
+      - ./hermes/data/memory-state:/state
+    networks:
+      - hermes-memory-internal
+      - hermes-provider-egress
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 768m
+    cpus: 1.0
+    pids_limit: 128
+    stop_grace_period: 40s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request; r=urllib.request.Request('http://127.0.0.1:8080/health/ready',headers={'Authorization':'Bearer '+os.environ['MEMORY_API_KEY']}); urllib.request.urlopen(r,timeout=6).read()"]
+      interval: 20s
+      timeout: 8s
+      retries: 5
+      start_period: 60s
+
   # ES
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.13.4

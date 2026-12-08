@@ -12,6 +12,7 @@ import io.github.xiaotang.novartc.server.util.MinioUrlResolver;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DuplicateKeyException;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -42,6 +43,39 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
         ChatMessage.MsgBody persistedMessage = rebuildMessage(message, authenticatedUserId, messageId);
         imMessageRepository.insert(toEntity(persistedMessage, chatSeq, serverTime));
         return persistedMessage;
+    }
+
+    @Override
+    public ChatMessage.MsgBody persistHermes(ChatMessage.MsgBody message, String botId, String stableMessageId) {
+        if (!stableMessageId.matches("hermes-[a-f0-9]{64}") || !message.getIsGroup()
+                || message.getMessageType() != ChatMessage.MessageType.TEXT) {
+            throw new ApplicationException("无效的 Hermes 出站消息");
+        }
+        IMMessage existing = imMessageRepository.findById(stableMessageId);
+        if (existing == null) {
+            ChatMessage.MsgBody rebuilt = rebuildMessage(message, botId, stableMessageId);
+            IMMessage entity = toEntity(rebuilt, chatSeqService.nextSeq(resolveChatId(message)), Instant.now());
+            entity.setId(stableMessageId);
+            try {
+                imMessageRepository.insert(entity);
+                existing = entity;
+            } catch (DuplicateKeyException duplicate) {
+                // Mongo _id 唯一性不依赖自动创建注解索引；并发重试始终读第一次内容。
+                existing = imMessageRepository.findById(stableMessageId);
+                if (existing == null) throw duplicate;
+            }
+        }
+        if (Boolean.TRUE.equals(existing.getRecalled())) throw new ApplicationException("Hermes 回复任务已取消");
+        if (!botId.equals(existing.getSenderId()) || !resolveChatId(message).equals(existing.getChatId())) {
+            throw new ApplicationException("Hermes 幂等键作用域冲突");
+        }
+        return message.toBuilder().setMessageId(existing.getMessageId())
+                .setTimestamp(existing.getServerTime().toEpochMilli())
+                .setSender(ChatMessage.User.newBuilder().setUserId(existing.getSenderId())
+                        .setUsername(StringUtils.defaultString(existing.getSenderName()))
+                        .setAvatarUrl(StringUtils.defaultString(minioUrlResolver.resolve(existing.getSenderAvatarUrl()))))
+                .setTextContent(ChatMessage.TextContent.newBuilder().setText(StringUtils.defaultString(existing.getMessageText())))
+                .build();
     }
 
     private IMMessage toEntity(ChatMessage.MsgBody message, long chatSeq, Instant serverTime) {

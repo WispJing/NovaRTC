@@ -3,6 +3,7 @@ package io.github.xiaotang.novartc.server.netty;
 import io.github.xiaotang.novartc.common.enums.ExceptionEnum;
 import io.github.xiaotang.novartc.server.admin.service.RiskControlService;
 import io.github.xiaotang.novartc.server.config.ChatMsgLog;
+import io.github.xiaotang.novartc.server.hermes.application.HermesService;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.github.xiaotang.novartc.server.queue.ChatDispatchService;
 import io.github.xiaotang.novartc.server.service.MessagePersistenceService;
@@ -26,6 +27,7 @@ public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgB
     private final UserRelationCacheService userRelationCacheService;
     private final RiskControlService riskControlService;
     private final ImMessageWorkerPool imMessageWorkerPool;
+    private final HermesService hermesService;
 
     @Override
     protected void channelRead0(ChannelHandlerContext ctx,
@@ -79,6 +81,12 @@ public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgB
 
             ChatMessage.MsgBody persistedMessage = messagePersistenceService.persist(msgBody, userId);
             ChatMsgLog.msg(persistedMessage);
+            // 独立内存队列；提交故障不能影响普通消息回执与分发。
+            try {
+                hermesService.onPersisted(persistedMessage);
+            } catch (RuntimeException ignored) {
+                ChatMsgLog.msgLog.warn("Hermes 事件提交失败");
+            }
             // 将服务端生成的雪花 ID 回传当前连接，前端据此替换发送中的临时消息。
             ctx.writeAndFlush(persistedMessage);
             chatDispatchService.dispatch(persistedMessage);

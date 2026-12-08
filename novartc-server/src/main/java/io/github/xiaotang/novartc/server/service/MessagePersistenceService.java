@@ -10,4 +10,7 @@ public interface MessagePersistenceService {
      * 持久化消息并返回补全后的消息体。
      */
     ChatMessage.MsgBody persist(ChatMessage.MsgBody message, String authenticatedUserId);
+
+    /** 仅服务端 Hermes 出站入口使用，稳定 ID 同时作为 Mongo _id，重试不新建消息。 */
+    ChatMessage.MsgBody persistHermes(ChatMessage.MsgBody message, String botId, String stableMessageId);
 }

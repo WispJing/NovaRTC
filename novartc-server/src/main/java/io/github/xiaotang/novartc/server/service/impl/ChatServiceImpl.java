@@ -12,6 +12,7 @@ import io.github.xiaotang.novartc.server.dto.ChatHistoryPageVO;
 import io.github.xiaotang.novartc.server.dto.ChatHistoryVO;
 import io.github.xiaotang.novartc.server.dto.ChatInfoVO;
 import io.github.xiaotang.novartc.server.entity.mongodb.IMMessage;
+import io.github.xiaotang.novartc.server.hermes.application.HermesService;
 import io.github.xiaotang.novartc.server.entity.mongodb.IMReadStatus;
 import io.github.xiaotang.novartc.server.entity.mysql.ImFile;
 import io.github.xiaotang.novartc.server.entity.mysql.ImGroupChat;
@@ -72,6 +73,7 @@ public class ChatServiceImpl implements ChatService {
     private final MinioUtil minioUtil;
     private final MinioProperties minioProperties;
     private final MinioUrlResolver minioUrlResolver;
+    private final HermesService hermesService;
 
     /**
      * 查询当前用户的会话列表，并附带最后一条消息与未读数。
@@ -289,6 +291,11 @@ public class ChatServiceImpl implements ChatService {
 
         message.setRecalled(Boolean.TRUE);
         imMessageRepository.save(message);
+        try {
+            hermesService.onRecalled(chatId, messageId);
+        } catch (RuntimeException ignored) {
+            logger.warn("Hermes 撤回记忆事件提交失败");
+        }
 
         dispatchRecallNotice(message, currentUserId);
         logger.info("消息撤回成功: 用户={}, 会话={}, 消息={}", currentUserId, chatId, messageId);

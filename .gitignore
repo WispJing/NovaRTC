@@ -61,3 +61,8 @@ build/
 !/docker/elasticsearch/data/.gitkeep
 /docker/minio/data/*
 !/docker/minio/data/.gitkeep
+/docker/hermes/data/*
+!/docker/hermes/data/.gitkeep
+/docker/hermes/.env
+/docker/hermes/.env.*
+!/docker/hermes/.env.example
