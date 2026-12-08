@@ -19,15 +19,17 @@
 
 ## 2. 配置后端
 
-主配置导入 `application-hermes.yml`。全局开关 `im.hermes.enabled` 默认 false，群白名单默认空；搜索默认关闭，记忆子功能默认启用。只有总开关开启、群在白名单内且供应商密钥有效时才会产生 AI/记忆外部调用。
+主配置导入 `application-hermes.yml`。全局开关 `im.hermes.enabled` 默认 false，群白名单默认空；搜索默认关闭，记忆子功能默认启用。只有总开关开启、群在白名单内且供应商密钥有效时才会产生 AI/记忆外部调用。本文件不含任何明文密钥：凭证以 `NovaRTC/docker/hermes/.env` 为准，由 `spring.config.import` 加载进 Spring 环境。
 
 每档配置完整请求 endpoint，例如 `https://api.deepseek.com/chat/completions`，不是只填写域名。三档可以属于不同厂商，密钥必须与对应endpoint匹配。供应商需支持非流式 Chat Completions 与所选参数；JSON模式由每档 json-mode 控制，不支持时关闭该参数并依赖提示词和服务端严格解析。推理模型若不支持temperature则不配置temperature。首期不支持供应商专属 `max_completion_tokens` 等参数转换，须选择兼容 `max_tokens` 的接口。
 
-环境变量入口：
+变量入口（默认全部回落到 `docker/hermes/.env`，与 Compose 同源，不必重复配置）：
 - `HERMES_ENABLED`、`HERMES_ENVIRONMENT`。
-- `HERMES_ROUTER_ENDPOINT/API_KEY/MODEL`、`HERMES_REPLY_ENDPOINT/API_KEY/MODEL`、`HERMES_ESCALATE_ENDPOINT/API_KEY/MODEL`（分别为三个变量组，不是带斜线的单变量名）。
-- `HERMES_SEARCH_ENABLED`、`TAVILY_API_KEY`。
-- `HERMES_MEMORY_ENABLED`、`HERMES_MEMORY_BASE_URL`（默认 `http://127.0.0.1:8088`）、`HERMES_MEMORY_API_KEY`。
+- 三档共用 `.env` 的 `LLM_BASE_URL`/`LLM_API_KEY`/`LLM_MODEL`；`endpoint` 由 `LLM_BASE_URL` 追加 `/chat/completions` 得到完整地址，因此 `.env` 里只写基础地址且不要以 `/` 结尾。需分层时用 `HERMES_ROUTER_ENDPOINT/API_KEY/MODEL`、`HERMES_REPLY_*`、`HERMES_ESCALATE_*` 覆盖（三个独立变量组，不是带斜线的单变量名），此时 `*_ENDPOINT` 必须写完整请求地址。
+- `HERMES_SEARCH_ENABLED`、`TAVILY_API_KEY`、`TAVILY_ENDPOINT`。
+- `HERMES_MEMORY_ENABLED`、`HERMES_MEMORY_API_KEY`（默认取 `.env` 的 `MEMORY_API_KEY`）、`HERMES_MEMORY_BASE_URL`（默认 `http://127.0.0.1:` + `.env` 的 `MEMORY_PORT`，与 Compose 发布端口一致）。
+- `HERMES_AUTOMATED_USER_IDS`（默认取 `.env` 的 `BOT_SPEAKER_IDS`）：与记忆服务拒收机器人来源的名单同源。
+- `.env` 只允许纯 `KEY=value`：不加引号、不写行内注释、URL 不以 `/` 结尾、逗号列表不加空格，否则 Spring 与 Compose 读到的值会不一致。IDE 启动也可改用运行配置的 Env file。
 
 在部署者私有配置中加群白名单，chatId来自会话接口，不能用群号或groupId替代：
 
@@ -76,7 +78,7 @@ docker compose up -d --build hermes-memory hermes-qdrant
 - Qdrant仅私有网络、不发布宿主端口；记忆HTTP只绑定loopback8088。跨主机或容器连接需自行配置可信网络/TLS。
 - 一台记忆服务、一个worker，不能把SQLite实例水平扩容。Java后端可多实例共享同一服务。
 - 必须明确配置记忆抽取LLM和Embedding endpoint/key/model/维度；不能只填LLM。Bearer至少32字符，Qdrant独立密钥。
-- Java与容器的Bearer需一致。两个服务通过 `env_file: ./hermes/.env` 自动读取密钥，无需 `--env-file`；记忆服务启动时会拒绝空必需参数，`hermes/.env` 缺失时Compose报错。
+- Java与容器的Bearer同源：容器用 `env_file: ./hermes/.env`，后端用 `spring.config.import` 读同一文件，无需 `--env-file` 或另设变量；记忆服务启动时会拒绝空必需参数，`hermes/.env` 缺失时Compose报错。后端找不到该文件（工作目录不符）时回退到环境变量/默认值，密钥为空则在 `enabled=true` 时启动失败。
 - 自托管仍可能把群消息/事实发给外部LLM/Embedding供应商；启用记忆前必须完成告知与数据处理评审。
 
 ## 4. 登录后的控制接口

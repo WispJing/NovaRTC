@@ -1,4 +1,14 @@
-# Hermes 总开关默认关闭；记忆子功能默认启用，但必须配置群白名单和有效密钥后才会实际调用。
+# 本文件不落盘任何密钥：供应商与记忆服务的凭证一律以 NovaRTC/docker/hermes/.env 为准。
+# 下面的 spring.config.import 让 JVM 侧也读取同一份 .env，与 Docker Compose 的 env_file 同源。
+# 生效优先级：真实环境变量 / -D 参数 > docker/hermes/.env > 本文件冒号后的默认值。
+# .env 必须是纯 KEY=value：不加引号、不写行内注释、URL 值不要以 / 结尾、逗号列表不要加空格。
+# 总开关默认关闭；开启后缺失密钥会在 HermesProperties 校验阶段启动失败（fail fast，不静默降级）。
+spring:
+  config:
+    import:
+      # 覆盖工作目录为 NovaRTC/ 或某模块目录的两种启动方式；均 optional，找不到就退回环境变量。
+      - "optional:file:./docker/hermes/.env[.properties]"
+      - "optional:file:../docker/hermes/.env[.properties]"
 im:
   hermes:
     enabled: ${HERMES_ENABLED:false}
@@ -6,7 +16,8 @@ im:
     bot-id: hermes
     name: Hermes
     aliases: [Hermes, 赫尔墨斯]
-    automated-user-ids: []
+    # 与 .env 的 BOT_SPEAKER_IDS 同源：记忆服务据此拒收机器人来源，业务侧据此过滤历史消息。
+    automated-user-ids: ${HERMES_AUTOMATED_USER_IDS:${BOT_SPEAKER_IDS:}}
     persona: |
       你是 Hermes，一个群聊 AI 助手。友善、克制、有幽默感但不抢话。
       被问身份时说明自己是 AI，不假装真实人类，不编造个人经历。
@@ -16,24 +27,27 @@ im:
     # 必须使用真实 chatId（不是 groupId / groupNum）。无白名单时零AI调用。
     groups: {}
     models:
+      # 三档默认全部回落到 .env 的 LLM_BASE_URL / LLM_API_KEY / LLM_MODEL；
+      # 需要分层用不同模型时用 HERMES_ROUTER_* / HERMES_REPLY_* / HERMES_ESCALATE_* 覆盖。
+      # endpoint 是完整请求地址（直接 POST），故由基础地址自动追加 /chat/completions。
       router:
-        endpoint: ${HERMES_ROUTER_ENDPOINT:https://api.deepseek.com}
-        api-key: ${HERMES_ROUTER_API_KEY:sk-3795122ff21b4872b23251900175b019}
-        model: ${HERMES_ROUTER_MODEL:deepseek-flash}
+        endpoint: ${HERMES_ROUTER_ENDPOINT:${LLM_BASE_URL:https://api.deepseek.com}/chat/completions}
+        api-key: ${HERMES_ROUTER_API_KEY:${LLM_API_KEY:}}
+        model: ${HERMES_ROUTER_MODEL:${LLM_MODEL:deepseek-chat}}
         max-tokens: 256
         timeout-seconds: 10
         json-mode: true
       reply:
-        endpoint: ${HERMES_REPLY_ENDPOINT:https://api.deepseek.com}
-        api-key: ${HERMES_REPLY_API_KEY:sk-3795122ff21b4872b23251900175b019}
-        model: ${HERMES_REPLY_MODEL:deepseek-flash}
+        endpoint: ${HERMES_REPLY_ENDPOINT:${LLM_BASE_URL:https://api.deepseek.com}/chat/completions}
+        api-key: ${HERMES_REPLY_API_KEY:${LLM_API_KEY:}}
+        model: ${HERMES_REPLY_MODEL:${LLM_MODEL:deepseek-chat}}
         max-tokens: 1024
         timeout-seconds: 30
         json-mode: true
       escalate:
-        endpoint: ${HERMES_ESCALATE_ENDPOINT:https://api.deepseek.com}
-        api-key: ${HERMES_ESCALATE_API_KEY:sk-3795122ff21b4872b23251900175b019}
-        model: ${HERMES_ESCALATE_MODEL:deepseek-flash}
+        endpoint: ${HERMES_ESCALATE_ENDPOINT:${LLM_BASE_URL:https://api.deepseek.com}/chat/completions}
+        api-key: ${HERMES_ESCALATE_API_KEY:${LLM_API_KEY:}}
+        model: ${HERMES_ESCALATE_MODEL:${LLM_MODEL:deepseek-chat}}
         max-tokens: 2048
         timeout-seconds: 30
         json-mode: true
@@ -66,7 +80,7 @@ im:
       direct-hourly-limit: 60
     search:
       enabled: ${HERMES_SEARCH_ENABLED:false}
-      endpoint: https://api.tavily.com/search
+      endpoint: ${TAVILY_ENDPOINT:https://api.tavily.com/search}
       api-key: ${TAVILY_API_KEY:}
       max-results: 5
       max-query-chars: 500
@@ -77,10 +91,10 @@ im:
       cache-seconds: 60
     memory:
       enabled: ${HERMES_MEMORY_ENABLED:true}
-      # Mem0 sidecar 地址（客户端自动追加 /v1/...），不是 embedding 服务地址。
-      base-url: ${HERMES_MEMORY_BASE_URL:http://127.0.0.1:8088}
-      # 必须与 docker/hermes/.env 的 MEMORY_API_KEY 一致。
-      api-key: ${HERMES_MEMORY_API_KEY:lm-studio}
+      # Mem0 sidecar 地址（客户端自动追加 /v1/...），端口与 .env 的 MEMORY_PORT 同源；不是 embedding 地址。
+      base-url: ${HERMES_MEMORY_BASE_URL:http://127.0.0.1:${MEMORY_PORT:8088}}
+      # 必须与 .env 的 MEMORY_API_KEY 一致（sidecar 用它校验 Bearer，至少32字符）。
+      api-key: ${HERMES_MEMORY_API_KEY:${MEMORY_API_KEY:}}
       timeout-seconds: 40
       top-k: 5
       max-chars: 3000
