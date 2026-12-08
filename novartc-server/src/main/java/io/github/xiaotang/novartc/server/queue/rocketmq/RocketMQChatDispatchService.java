@@ -8,6 +8,7 @@ import io.github.xiaotang.novartc.server.queue.ChatDispatchService;
 import io.github.xiaotang.novartc.server.queue.common.InstanceIdProvider;
 import io.github.xiaotang.novartc.server.queue.common.RocketMQHeader;
 import io.github.xiaotang.novartc.server.queue.common.UserRouteService;
+import io.github.xiaotang.novartc.server.service.UserRelationCacheService;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.rocketmq.client.producer.SendResult;
@@ -39,6 +40,7 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
     private final Logger logger = LoggerFactory.getLogger(RocketMQChatDispatchService.class);
     private final RocketMQTemplate rocketMQTemplate;
     private final UserRouteService userRouteService;
+    private final UserRelationCacheService userRelationCacheService;
     private final LocalSessionDispatcher localSessionDispatcher;
     private final InstanceIdProvider instanceIdProvider;
     private final IMConfigProperties iMConfigProperties;
@@ -119,7 +121,10 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
         Set<String> userIds = new HashSet<>();
         if (message.getIsGroup()) {
             String groupId = message.getGroupChatInfo().getGroupId();
-            userIds.addAll(localSessionDispatcher.getGroupMembers(groupId));
+            userIds.addAll(userRelationCacheService.getGroupMemberUserIds(groupId));
+            if (userIds.isEmpty()) {
+                logger.warn("群消息无接收成员 groupId={} messageId={}", groupId, message.getMessageId());
+            }
         } else {
             userIds.add(message.getSingleChatInfo().getUser2Id());
         }

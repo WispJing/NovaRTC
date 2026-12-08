@@ -67,6 +67,36 @@ public class HermesAccessService {
                 .eq(ImGroupMember::getIsDeleted, false)) > 0;
     }
 
+    /** 仅供单次连续校验使用；不得跨发送前后 fence 或其他安全边界复用。 */
+    public MembershipCheck membershipCheck(String chatId) {
+        return new MembershipCheck(chatId);
+    }
+
+    public final class MembershipCheck {
+        private final String chatId;
+        private final java.util.Map<String, Boolean> checked = new java.util.HashMap<>();
+        private boolean groupLoaded;
+        private String groupId;
+
+        private MembershipCheck(String chatId) {
+            this.chatId = chatId;
+        }
+
+        public boolean member(String userId) {
+            if (userId == null || userId.isBlank()) return false;
+            return checked.computeIfAbsent(userId, id -> {
+                if (!groupLoaded) {
+                    groupId = HermesAccessService.this.groupId(chatId);
+                    groupLoaded = true;
+                }
+                return groupId != null && members.selectCount(new LambdaQueryWrapper<ImGroupMember>()
+                        .eq(ImGroupMember::getGroupId, groupId)
+                        .eq(ImGroupMember::getUserId, id)
+                        .eq(ImGroupMember::getIsDeleted, false)) > 0;
+            });
+        }
+    }
+
     public void requireMember(String chatId, String userId) {
         if (!member(chatId, userId)) throw new BusinessException(ResultCode.FORBIDDEN);
     }

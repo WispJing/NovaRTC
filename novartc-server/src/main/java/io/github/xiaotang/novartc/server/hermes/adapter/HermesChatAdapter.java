@@ -63,10 +63,13 @@ public class HermesChatAdapter {
         int limit = properties.getRuntime().getContextMessages();
         List<IMMessage> rows = messages.findHistory(boundary.getChatId(), boundary.getChatSeq() + 1, limit);
         int chars = 0;
+        // 每次历史读取单独创建作用域，按实际 chatId 隔离，不复用于发送校验。
+        java.util.Map<String, HermesAccessService.MembershipCheck> membership = new java.util.HashMap<>();
         for (IMMessage row : rows) {
             if (Boolean.TRUE.equals(row.getRecalled()) || !"TEXT".equals(row.getMessageType())
                     || StringUtils.isBlank(row.getMessageText()) || texts.sensitive(row.getMessageText())) continue;
-            if (!row.getSenderId().equals(properties.getBotId()) && !access.member(row.getChatId(), row.getSenderId())) continue;
+            if (!row.getSenderId().equals(properties.getBotId())
+                    && !membership.computeIfAbsent(row.getChatId(), access::membershipCheck).member(row.getSenderId())) continue;
             if (properties.getAutomatedUserIds().contains(row.getSenderId())) continue;
             int remaining = properties.getRuntime().getContextChars() - chars;
             if (remaining <= 0) break;

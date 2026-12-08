@@ -3,6 +3,9 @@ package io.github.xiaotang.novartc.server.queue.local;
 import io.github.xiaotang.novartc.server.netty.LocalSessionDispatcher;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.github.xiaotang.novartc.server.queue.ChatDispatchService;
+import io.github.xiaotang.novartc.server.service.UserRelationCacheService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
@@ -19,14 +22,19 @@ import java.util.Set;
 @ConditionalOnProperty(prefix = "rocketmq", name = "enabled", havingValue = "false", matchIfMissing = true)
 @RequiredArgsConstructor
 public class LocalChatDispatchService implements ChatDispatchService {
+    private static final Logger log = LoggerFactory.getLogger(LocalChatDispatchService.class);
     private final LocalSessionDispatcher localSessionDispatcher;
+    private final UserRelationCacheService userRelationCacheService;
 
     @Override
     public void dispatch(ChatMessage.MsgBody message) {
         // 根据消息类型解析接收者
         if (message.getIsGroup()) {
             String groupId = message.getGroupChatInfo().getGroupId();
-            Set<String> members = localSessionDispatcher.getGroupMembers(groupId);
+            Set<String> members = userRelationCacheService.getGroupMemberUserIds(groupId);
+            if (members.isEmpty()) {
+                log.warn("群消息无接收成员 groupId={} messageId={}", groupId, message.getMessageId());
+            }
             for (String userId : members) {
                 localSessionDispatcher.sendToUser(userId, message);
             }

@@ -64,7 +64,14 @@ public class HermesService {
 
     @PostConstruct
     public void start() {
-        if (!properties.isEnabled()) return;
+        if (!properties.isEnabled()) {
+            log.info("Hermes 未启用：im.hermes.enabled=false，不轮询窗口也不处理群消息事件");
+            return;
+        }
+        // 启动即回显生效配置，避免 src 与 target/classes 不同步导致的静默失效；不输出任何密钥。
+        log.info("Hermes 已启用 botId={} environment={} 白名单群={} 记忆={} 搜索={}", properties.getBotId(),
+                properties.getEnvironment(), properties.getGroups().keySet(),
+                properties.getMemory().isEnabled(), properties.getSearch().isEnabled());
         poller = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread thread = new Thread(r, "HERMES-WINDOW-POLL");
             thread.setDaemon(true);
@@ -132,40 +139,79 @@ public class HermesService {
             String raw = windows.take(chatId);
             if (raw == null || raw.isBlank()) return;
             JsonNode batch = JsonOutput.parse(raw);
-            if (!batch.isArray() || batch.size() != 5) return;
+            if (!batch.isArray() || batch.size() != 5) {
+                silent(chatId, "window_corrupt");
+                return;
+            }
             String windowId = batch.get(0).asText();
             String boundaryId = batch.get(1).asText();
             String directId = batch.get(2).asText();
             long deadline = batch.get(3).asLong() + properties.getRuntime().getDeadlineSeconds() * 1000L;
-            if (deadline <= System.currentTimeMillis()) return;
+            if (deadline <= System.currentTimeMillis()) {
+                silent(chatId, "deadline");
+                return;
+            }
             String generation = batch.get(4).asText();
-            if (!generation.equals(access.generation(chatId))) return;
+            if (!generation.equals(access.generation(chatId))) {
+                silent(chatId, "generation_stale");
+                return;
+            }
             IMMessage boundary = chat.find(boundaryId);
             IMMessage target = directId.isBlank() ? boundary : chat.find(directId);
-            if (!chat.valid(boundary) || !chat.valid(target) || !chatId.equals(target.getChatId())) return;
+            if (!chat.valid(boundary) || !chat.valid(target) || !chatId.equals(target.getChatId())) {
+                silent(chatId, "message_invalid");
+                return;
+            }
             var policy = access.policy(chatId);
-            if (policy == null || !chat.canSpeak(chatId)) return;
+            if (policy == null || !chat.canSpeak(chatId)) {
+                silent(chatId, "no_permission");
+                return;
+            }
             boolean direct = !directId.isBlank() && texts.directlyAddressed(target.getMessageText());
             List<IMMessage> history = chat.history(boundary);
             if (!direct) {
                 var followup = state.followup(chatId);
                 boolean continuing = followup != null && followup.turns() > 0 && followup.speakerId().equals(target.getSenderId());
-                if (!continuing && (!policy.isPassiveEnabled() || policy.getWakeMode() == HermesProperties.WakeMode.MENTION
-                        || texts.quiet(policy) || state.cooling(chatId)
-                        || (policy.getWakeMode() == HermesProperties.WakeMode.HYBRID && !texts.candidate(target.getMessageText(), policy))
-                        || ThreadLocalRandom.current().nextDouble() >= policy.getPassiveProbability())) return;
+                if (!continuing) {
+                    String blocked = passiveBlockReason(policy, chatId, target);
+                    if (blocked != null) {
+                        silent(chatId, blocked);
+                        return;
+                    }
+                }
                 long bots = history.stream().filter(m -> properties.getBotId().equals(m.getSenderId())).count();
-                if (history.size() >= 5 && bots * 2 >= history.size()) return;
+                if (history.size() >= 5 && bots * 2 >= history.size()) {
+                    silent(chatId, "bot_dominant");
+                    return;
+                }
             }
             HermesConversation.Decision decision = conversation.decide(target, history, direct, deadline);
-            if (!decision.join()) return;
-            if (!direct && !state.allowReply(chatId, decision.followup())) return;
-            if (direct && !state.allowReply(chatId, true)) return;
+            if (!decision.join()) {
+                silent(chatId, "router_declined");
+                return;
+            }
+            if (!direct && !state.allowReply(chatId, decision.followup())) {
+                silent(chatId, "quota_exhausted");
+                return;
+            }
+            if (direct && !state.allowReply(chatId, true)) {
+                silent(chatId, "quota_exhausted");
+                return;
+            }
             if (!direct && (!policy.isPassiveEnabled() || policy.getWakeMode() == HermesProperties.WakeMode.MENTION)
-                    && !decision.followup()) return;
-            if (!direct && !decision.followup() && (texts.quiet(policy) || state.cooling(chatId))) return;
+                    && !decision.followup()) {
+                silent(chatId, "passive_revoked");
+                return;
+            }
+            if (!direct && !decision.followup() && (texts.quiet(policy) || state.cooling(chatId))) {
+                silent(chatId, "quiet_or_cooling");
+                return;
+            }
             HermesConversation.Answer answer = conversation.answer(target, history, policy, decision, deadline);
-            if (answer == null || !texts.safeReply(answer.text())) return;
+            if (answer == null || !texts.safeReply(answer.text())) {
+                silent(chatId, "answer_rejected");
+                return;
+            }
             List<String> sources = new java.util.ArrayList<>(answer.sourceMessageIds());
             history.forEach(row -> sources.add(row.getMessageId()));
             // 出站适配器在持久化前后调用fence。耗时DB校验在前，deadline/owner在最后。
@@ -177,6 +223,8 @@ public class HermesService {
                         texts.redact(target.getMessageText()).substring(0, Math.min(300, texts.redact(target.getMessageText()).length())),
                         answer.emotion());
                 metrics.counter("hermes.replies", "type", direct ? "direct" : decision.followup() ? "followup" : "passive").increment();
+            } else {
+                silent(chatId, "send_canceled");
             }
         } catch (RuntimeException failure) {
             fail("pipeline");
@@ -186,15 +234,36 @@ public class HermesService {
         }
     }
 
+    /** 被动唤醒的廉价前置门槛；返回拒绝原因，null 表示放行。判定顺序与短路行为与原表达式一致。 */
+    private String passiveBlockReason(HermesProperties.GroupPolicy policy, String chatId, IMMessage target) {
+        if (!policy.isPassiveEnabled()) return "passive_disabled";
+        if (policy.getWakeMode() == HermesProperties.WakeMode.MENTION) return "wake_mode_mention";
+        if (texts.quiet(policy)) return "quiet_hours";
+        if (state.cooling(chatId)) return "cooldown";
+        if (policy.getWakeMode() == HermesProperties.WakeMode.HYBRID
+                && !texts.candidate(target.getMessageText(), policy)) return "candidate_rejected";
+        return ThreadLocalRandom.current().nextDouble() >= policy.getPassiveProbability() ? "sampled_out" : null;
+    }
+
+    /** 沉默也必须可观测：区分“没抽中”“没权限”“消息太短”和“模型自己不想说”。 */
+    private void silent(String chatId, String reason) {
+        metrics.counter("hermes.silence", "reason", reason).increment();
+        log.debug("Hermes 沉默 chatId={} reason={}", chatId, reason);
+    }
+
     private boolean sendable(String chatId, String owner, String generation, String targetId,
                              List<String> sourceIds, List<String> memorySourceIds, long deadline) {
         if (System.currentTimeMillis() >= deadline || !chat.valid(chat.find(targetId)) || !chat.canSpeak(chatId)) return false;
+        // 每次调用重新读取：持久化前后的两次 fence 绝不共享授权或隐私结果。
+        HermesAccessService.MembershipCheck membership = access.membershipCheck(chatId);
+        java.util.Map<String, Boolean> optedOut = new java.util.HashMap<>();
         for (String sourceId : sourceIds.stream().distinct().toList()) {
             IMMessage source = chat.find(sourceId);
             if (source == null || !chatId.equals(source.getChatId()) || Boolean.TRUE.equals(source.getRecalled())) return false;
             if (!properties.getBotId().equals(source.getSenderId())
-                    && (!access.member(chatId, source.getSenderId())
-                    || (memorySourceIds.contains(sourceId) && access.optedOut(chatId, source.getSenderId())))) return false;
+                    && (!membership.member(source.getSenderId())
+                    || (memorySourceIds.contains(sourceId) && optedOut.computeIfAbsent(source.getSenderId(),
+                            userId -> access.optedOut(chatId, userId))))) return false;
         }
         return generation.equals(access.generation(chatId)) && state.owns(chatId, owner)
                 && System.currentTimeMillis() < deadline;

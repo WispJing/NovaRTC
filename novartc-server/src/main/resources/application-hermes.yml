@@ -6,9 +6,10 @@
 spring:
   config:
     import:
-      # 覆盖工作目录为 NovaRTC/ 或某模块目录的两种启动方式；均 optional，找不到就退回环境变量。
+      # 覆盖工作目录为 NovaRTC/ 、某模块目录或工作区根的三种启动方式；均 optional，找不到就退回环境变量。
       - "optional:file:./docker/hermes/.env[.properties]"
       - "optional:file:../docker/hermes/.env[.properties]"
+      - "optional:file:./NovaRTC/docker/hermes/.env[.properties]"
 im:
   hermes:
     enabled: ${HERMES_ENABLED:false}
