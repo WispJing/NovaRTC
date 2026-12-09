@@ -20,6 +20,11 @@ public interface ChatService {
     ChatHistoryPageVO history(String chatId, Long beforeChatSeq, Integer limit);
 
     /**
+     * 分页查询历史消息，不修改已读状态。
+     */
+    ChatHistoryPageVO historySnapshot(String chatId, Long beforeChatSeq, Integer limit);
+
+    /**
      * 将指定会话中的未读消息标记为已读。
      */
     void markRead(String chatId);

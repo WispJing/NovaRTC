@@ -199,6 +199,15 @@ public class ChatServiceImpl implements ChatService {
      */
     @Override
     public ChatHistoryPageVO history(String chatId, Long beforeChatSeq, Integer limit) {
+        return queryHistory(chatId, beforeChatSeq, limit, true);
+    }
+
+    @Override
+    public ChatHistoryPageVO historySnapshot(String chatId, Long beforeChatSeq, Integer limit) {
+        return queryHistory(chatId, beforeChatSeq, limit, false);
+    }
+
+    private ChatHistoryPageVO queryHistory(String chatId, Long beforeChatSeq, Integer limit, boolean markAsRead) {
         String currentUserId = UserContextHolder.getUserId();
         if (StringUtils.isBlank(chatId)) {
             throw new ApplicationException("会话标识不能为空");
@@ -206,7 +215,9 @@ public class ChatServiceImpl implements ChatService {
 
         int pageSize = normalizeLimit(limit);
         ImSingleChat singleChat = validateChatAccess(chatId, currentUserId);
-        markRead(chatId);
+        if (markAsRead) {
+            markRead(chatId);
+        }
 
         List<IMMessage> messages = imMessageRepository.findHistory(chatId, beforeChatSeq, pageSize + 1);
         boolean hasMore = messages.size() > pageSize;

@@ -40,6 +40,14 @@ public class ChatController {
     }
 
     /**
+     * 查询历史消息快照，不修改已读状态。
+     */
+    @PostMapping("/history/snapshot")
+    public ChatHistoryPageVO historySnapshot(@RequestBody ChatHistoryRequest request) {
+        return chatService.historySnapshot(request.getChatId(), request.getBeforeChatSeq(), request.getLimit());
+    }
+
+    /**
      * 将指定会话标记为已读。
      */
     @PostMapping("/read")
