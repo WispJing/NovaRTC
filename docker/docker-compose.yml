@@ -9,8 +9,9 @@ networks:
     driver: bridge
 
 services:
-  # Hermes 记忆依赖：默认随主 Compose 启动；Qdrant 仅内部网络，不发布宿主端口。
+  # Hermes 记忆依赖：启用 memory profile 时启动；Qdrant 仅内部网络，不发布宿主端口。
   hermes-qdrant:
+    profiles: ["memory"]
     image: qdrant/qdrant:v1.14.1
     restart: unless-stopped
     # 自动读取 hermes/.env（含 QDRANT__SERVICE__API_KEY），无需 --env-file。
@@ -30,6 +31,7 @@ services:
       - no-new-privileges:true
     # 不发布Qdrant宿主端口，readiness由记忆服务的鉴权集合请求检查。
   hermes-memory:
+    profiles: ["memory"]
     image: novartc/hermes-memory:mem0-0.1.114-adapter-1
     build:
       context: ./hermes/mem0_service
