@@ -56,6 +56,10 @@ public class IMMessage {
     private String requestFingerprint;
     @Field("client_message_id")
     private String clientMessageId;
+    @Field("reply_message_id")
+    private String replyMessageId;
+    @Field("forward_message_id")
+    private String forwardMessageId;
     @Field("recalled")
     private Boolean recalled;
 }

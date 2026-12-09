@@ -67,6 +67,7 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
         String fingerprint = hash(canonical.toByteArray());
         IMMessage existing = id == null ? null : imMessageRepository.findById(id);
         if (existing == null) {
+            validateReferences(message, authenticatedUserId);
             String messageId = String.valueOf(messageIdUtil.nextId());
             ChatMessage.MsgBody persisted = rebuildMessage(message, authenticatedUserId, messageId);
             IMMessage entity = toEntity(persisted, chatSeqService.nextSeq(resolveChatId(message)), Instant.now());
@@ -157,6 +158,8 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
         imMessage.setSenderAvatarUrl(minioUrlResolver.messageObjectKey(message.getSender().getAvatarUrl()));
         imMessage.setIsGroup(message.getIsGroup());
         imMessage.setMessageType(message.getMessageType().name());
+        imMessage.setReplyMessageId(StringUtils.defaultIfBlank(message.getReplyMessageId(), null));
+        imMessage.setForwardMessageId(StringUtils.defaultIfBlank(message.getForwardMessageId(), null));
         imMessage.setMessageText(extractMessageText(message));
         imMessage.setContentJson(JacksonUtil.toJson(buildContentMap(message)));
         imMessage.setServerTime(serverTime);
@@ -225,6 +228,75 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
                 .eq(ImFriend::getIsDeleted, false)) == 0) {
             throw new ApplicationException("只能向好友发送消息");
         }
+    }
+
+    private void validateReferences(ChatMessage.MsgBody message, String userId) {
+        String replyId = message.getReplyMessageId();
+        String forwardId = message.getForwardMessageId();
+        if (!replyId.isEmpty()) {
+            IMMessage reply = visibleSource(replyId, userId);
+            if (!StringUtils.equals(reply.getChatId(), resolveChatId(message))) {
+                throw new ApplicationException("只能引用当前会话的消息");
+            }
+        }
+        if (!forwardId.isEmpty()) {
+            IMMessage source = visibleSource(forwardId, userId);
+            // 附件撤回会删除原对象；没有独立副本或原子引用管理前不能共享转发。
+            if (message.getMessageType() != ChatMessage.MessageType.TEXT
+                    || !StringUtils.equals(source.getMessageType(), message.getMessageType().name())
+                    || !StringUtils.equals(message.getMessageType().name() + "_CONTENT", message.getContentCase().name())
+                    || StringUtils.isBlank(source.getContentJson())) {
+                throw new ApplicationException("不支持转发该消息");
+            }
+            Map<?, ?> original = JacksonUtil.toObject(source.getContentJson(), Map.class);
+            Map<?, ?> submitted = JacksonUtil.toObject(JacksonUtil.toJson(buildContentMap(message)), Map.class);
+            if (original == null || submitted == null || !matchesForwardContent(original, submitted)) {
+                throw new ApplicationException("转发内容与原消息不一致");
+            }
+        }
+    }
+
+    private boolean matchesForwardContent(Map<?, ?> original, Map<?, ?> submitted) {
+        for (Map.Entry<?, ?> entry : submitted.entrySet()) {
+            String key = (String) entry.getKey();
+            Object expected = original.get(key);
+            Object actual = entry.getValue();
+            // 旧消息可能缺少 proto3 的可选描述、大小等默认值。
+            if (expected == null && !key.endsWith("Url")) {
+                expected = actual instanceof Number ? 0 : "";
+            }
+            if (key.endsWith("Url") && expected instanceof String url) {
+                expected = minioUrlResolver.messageObjectKey(url);
+            }
+            if (expected instanceof Number left && actual instanceof Number right) {
+                if (left.longValue() != right.longValue()) return false;
+            } else if (!java.util.Objects.equals(expected, actual)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private IMMessage visibleSource(String messageId, String userId) {
+        IMMessage source = imMessageRepository.findByMessageId(messageId);
+        if (source == null || Boolean.TRUE.equals(source.getRecalled())) {
+            throw new ApplicationException("来源消息不存在或不可用");
+        }
+        boolean allowed;
+        if (Boolean.TRUE.equals(source.getIsGroup())) {
+            ImGroupChat group = groups.selectById(source.getGroupId());
+            allowed = group != null && !Boolean.TRUE.equals(group.getIsDeleted())
+                    && StringUtils.equals(group.getChatId(), source.getChatId())
+                    && groupMembers.selectCount(new LambdaQueryWrapper<ImGroupMember>()
+                    .eq(ImGroupMember::getGroupId, source.getGroupId()).eq(ImGroupMember::getUserId, userId)
+                    .eq(ImGroupMember::getIsDeleted, false)) > 0;
+        } else {
+            allowed = singleChats.selectCount(new LambdaQueryWrapper<ImSingleChat>()
+                    .eq(ImSingleChat::getChatId, source.getChatId()).eq(ImSingleChat::getIsDeleted, false)
+                    .and(w -> w.eq(ImSingleChat::getUser1Id, userId).or().eq(ImSingleChat::getUser2Id, userId))) > 0;
+        }
+        if (!allowed) throw new ApplicationException("无权访问来源消息");
+        return source;
     }
 
     /** Hermes 使用保留机器人身份，群映射仍须验证；普通发送另验证实际群成员。 */

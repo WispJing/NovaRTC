@@ -495,12 +495,15 @@ public class ChatServiceImpl implements ChatService {
         vo.setSenderName(message.getSenderName());
         vo.setSenderAvatarUrl(message.getSenderAvatarUrl());
         vo.setMessageType(message.getMessageType());
+        vo.setReplyMessageId(message.getReplyMessageId());
+        vo.setForwardMessageId(message.getForwardMessageId());
         boolean recalled = Boolean.TRUE.equals(message.getRecalled());
         vo.setRecalled(recalled);
         vo.setServerTime(message.getServerTime());
         vo.setClientTime(message.getClientTime());
         // 保留持久化原文供服务端审计，但不向客户端返回撤回消息的正文或附件。
         if (!recalled) {
+            vo.setReplySummary(replySummary(message));
             vo.setMessageText(message.getMessageText());
             if (StringUtils.isNotBlank(message.getContentJson())) {
                 vo.setContent(JacksonUtil.toObject(message.getContentJson(), Object.class));
@@ -514,6 +517,24 @@ public class ChatServiceImpl implements ChatService {
             vo.setRead(currentUserReadIds.contains(message.getMessageId()));
         }
         return vo;
+    }
+
+    private Map<String, Object> replySummary(IMMessage message) {
+        if (StringUtils.isBlank(message.getReplyMessageId())) return null;
+        IMMessage source = imMessageRepository.findByMessageId(message.getReplyMessageId());
+        // 调用方已验证当前会话权限，不能用引用 ID 获取其他会话内容。
+        if (source == null || !StringUtils.equals(message.getChatId(), source.getChatId())) return null;
+        Map<String, Object> summary = new java.util.LinkedHashMap<>();
+        summary.put("messageId", source.getMessageId());
+        boolean recalled = Boolean.TRUE.equals(source.getRecalled());
+        summary.put("recalled", recalled);
+        if (!recalled) {
+            summary.put("senderId", source.getSenderId());
+            summary.put("senderName", source.getSenderName());
+            summary.put("messageType", source.getMessageType());
+            summary.put("messageText", source.getMessageText());
+        }
+        return summary;
     }
 
     private void fillChatSummaries(List<ChatInfoVO> chats, String currentUserId) {

@@ -31,4 +31,10 @@ public class ChatHistoryVO {
     private Instant clientTime;
     private Boolean read;
     private Boolean recalled;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String replyMessageId;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String forwardMessageId;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Object replySummary;
 }
