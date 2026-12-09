@@ -48,6 +48,8 @@ public class RocketMQConsumerConfig {
     private LocalSessionDispatcher localSessionDispatcher;
     @Autowired
     private ChatDeliveryGuard chatDeliveryGuard;
+    @Autowired
+    private io.github.xiaotang.novartc.server.service.GroupManagementService groups;
 
     private DefaultMQPushConsumer chatConsumer;
     private DefaultMQPushConsumer presenceConsumer;
@@ -75,6 +77,10 @@ public class RocketMQConsumerConfig {
                     String userStr = msg.getProperty(RocketMQHeader.TARGET_USER_ID);
                     Set<String> targetUserId = Arrays.stream(userStr.split(",")).collect(Collectors.toSet());
                     targetUserId = targetUserId.stream().filter(localSessionDispatcher::isLocalChannel).collect(Collectors.toSet());
+                    if (msgBody.getIsGroup()) {
+                        if (!msgBody.hasGroupChatInfo()) continue;
+                        targetUserId.retainAll(groups.activeMembers(msgBody.getGroupChatInfo().getGroupId(), msgBody.getGroupChatInfo().getChatId()));
+                    }
                     for (String userId : targetUserId) {
                         if (chatDeliveryGuard.mayDeliver(msgBody)) {
                             localSessionDispatcher.sendToUser(userId, msgBody);

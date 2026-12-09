@@ -37,13 +37,13 @@ public class HermesMemoryController {
     public record PrivacyView(boolean optOut, boolean groupMemoryBlocked) { }
 
     @GetMapping("/privacy")
-    public PrivacyView privacy(@PathVariable String chatId) {
+    public PrivacyView privacy(@PathVariable("chatId") String chatId) {
         String userId = actor(chatId);
         return new PrivacyView(access.optedOut(chatId, userId), access.memoryBlocked(chatId));
     }
 
     @PostMapping("/privacy")
-    public PrivacyView privacy(@PathVariable String chatId, @RequestBody Consent request) {
+    public PrivacyView privacy(@PathVariable("chatId") String chatId, @RequestBody Consent request) {
         String userId = actor(chatId);
         if (request == null || request.optOut() == null) {
             throw new BusinessException(ResultCode.PARAM_ERROR.code(), "必须明确指定记忆偏好");
@@ -52,7 +52,7 @@ public class HermesMemoryController {
         try {
             String operation = access.beginPrivacy(chatId, userId);
             // 退出可在功能关闭时仅持久记录；恢复必须同步远端成功。
-            if (properties.getMemory().isEnabled()) {
+            if (properties.isEnabled() && properties.getMemory().isEnabled()) {
                 memory.setOptOut(scope(chatId), userId, request.optOut(), operationDeadline());
             } else if (!request.optOut()) {
                 requireMemory();
@@ -67,7 +67,7 @@ public class HermesMemoryController {
     }
 
     @GetMapping("/mine")
-    public List<MemoryPort.Entry> mine(@PathVariable String chatId) {
+    public List<MemoryPort.Entry> mine(@PathVariable("chatId") String chatId) {
         String userId = actor(chatId);
         requireMemory();
         if (access.optedOut(chatId, userId) || access.memoryBlocked(chatId)) return List.of();
@@ -82,7 +82,7 @@ public class HermesMemoryController {
     }
 
     @PostMapping("/mine/delete")
-    public void deleteMine(@PathVariable String chatId, @RequestBody Confirmation request) {
+    public void deleteMine(@PathVariable("chatId") String chatId, @RequestBody Confirmation request) {
         String userId = actor(chatId);
         confirm(request, "DELETE_MY_MEMORY");
         String owner = controlLock(chatId);
@@ -102,10 +102,9 @@ public class HermesMemoryController {
     }
 
     @PostMapping("/clear")
-    public void clear(@PathVariable String chatId, @RequestBody Confirmation request) {
+    public void clear(@PathVariable("chatId") String chatId, @RequestBody Confirmation request) {
         access.requireManager(chatId, UserContextHolder.getUserId());
         confirm(request, "CLEAR_GROUP_MEMORY");
-        if (!properties.getGroups().containsKey(chatId)) throw new BusinessException(ResultCode.FORBIDDEN);
         requireMemory();
         String owner = controlLock(chatId);
         try {
@@ -122,12 +121,11 @@ public class HermesMemoryController {
     private String actor(String chatId) {
         String userId = UserContextHolder.getUserId();
         access.requireMember(chatId, userId);
-        if (!properties.getGroups().containsKey(chatId)) throw new BusinessException(ResultCode.FORBIDDEN);
         return userId;
     }
 
     private void requireMemory() {
-        if (!properties.getMemory().isEnabled()) throw new BusinessException(ResultCode.PARAM_ERROR.code(), "Hermes 记忆服务未启用");
+        if (!properties.isEnabled() || !properties.getMemory().isEnabled()) throw new BusinessException(ResultCode.PARAM_ERROR.code(), "Hermes 记忆服务未启用");
     }
 
     private void confirm(Confirmation request, String expected) {

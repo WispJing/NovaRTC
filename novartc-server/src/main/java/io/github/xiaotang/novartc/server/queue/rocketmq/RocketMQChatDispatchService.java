@@ -41,7 +41,7 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
     private final Logger logger = LoggerFactory.getLogger(RocketMQChatDispatchService.class);
     private final RocketMQTemplate rocketMQTemplate;
     private final UserRouteService userRouteService;
-    private final UserRelationCacheService userRelationCacheService;
+    private final io.github.xiaotang.novartc.server.service.GroupManagementService groups;
     private final LocalSessionDispatcher localSessionDispatcher;
     private final ChatDeliveryGuard chatDeliveryGuard;
     private final InstanceIdProvider instanceIdProvider;
@@ -125,7 +125,7 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
         Set<String> userIds = new HashSet<>();
         if (message.getIsGroup()) {
             String groupId = message.getGroupChatInfo().getGroupId();
-            userIds.addAll(userRelationCacheService.getGroupMemberUserIds(groupId));
+            userIds.addAll(groups.activeMembers(groupId, message.getGroupChatInfo().getChatId()));
             if (userIds.isEmpty()) {
                 logger.warn("群消息无接收成员 groupId={} messageId={}", groupId, message.getMessageId());
             }

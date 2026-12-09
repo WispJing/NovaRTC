@@ -2,13 +2,13 @@
 
 ## 交付状态
 
-已实现首期后端与 Mem0 Docker 部署配置；Hermes 总开关默认关闭、记忆子功能默认启用，尚未编译、未运行测试、未启动容器或真实供应商调用。按用户要求不保留本轮新增的测试方法；现有测试只调整了构造器兼容。设计文档位于工作区根目录 `docs/AI群聊机器人设计文档.md`，本说明对应实际实现，不把设计中的后续能力当作已经完成。
+已实现首期后端与 Mem0 Docker 部署配置；Hermes 总开关默认关闭、记忆子功能默认启用。本次全群默认策略变更添加了测试源码，未编译、未运行测试、未启动容器或真实供应商调用。设计文档位于工作区根目录 `docs/AI群聊机器人设计文档.md`，本说明对应实际实现，不把设计中的后续能力当作已经完成。
 
 ## 1. 已实现能力
 
 - `server.hermes` 独立分包；持久化后提交内存事件，供应商请求不在 Netty/IM 业务线程执行。
 - Redis 共享群窗口（默认静默3秒、最多10秒），以入窗 generation 防止停用再启用后旧任务复活。
-- 直接点名、同一用户的语义续问、被动参与；被动开关就写在 `application-hermes.yml` 的 `groups.<chatId>.passive-enabled`，改完重启即生效，登录经理可用受控接口现场关闭（Mongo 只收窄）。
+- 直接点名、同一用户的语义续问、被动参与；所有群共用 `default-group.passive-enabled`，重启后生效，Mongo 控制可按群收窄。
 - 一次 router 调用同时判断参与、搜索和难度；reply/escalate 独立端点与密钥。默认难度阈值0.7；升级模型临时失败可在预算/deadline内降级一次，不做无限重试。
 - 人格配置、受限情绪状态（30分钟过期）、JSON 输出校验，拒绝把推理/原始JSON直接发群。
 - Tavily 最多一次搜索、五条证据；来源ID由服务端映射成真实URL；查询脱敏及群隔离短缓存。
@@ -19,7 +19,7 @@
 
 ## 2. 配置后端
 
-主配置导入 `application-hermes.yml`。全局开关 `im.hermes.enabled` 默认 false，群白名单默认空；搜索默认关闭，记忆子功能默认启用。只有总开关开启、群在白名单内且供应商密钥有效时才会产生 AI/记忆外部调用。本文件不含任何明文密钥：凭证以 `NovaRTC/docker/hermes/.env` 为准，由 `spring.config.import` 加载进 Spring 环境。
+主配置导入 `application-hermes.yml`。全局开关 `im.hermes.enabled` 默认 false；开启后，新建和已有有效群均使用 `default-group` 默认策略，不再有群白名单，供应商密钥仍须有效。上线前请审核群范围、默认记忆和被动发言带来的隐私及费用影响，并检查部署配置中是否存在明文凭证。
 
 每档配置完整请求 endpoint，例如 `https://api.deepseek.com/chat/completions`，不是只填写域名。三档可以属于不同厂商，密钥必须与对应endpoint匹配。供应商需支持非流式 Chat Completions 与所选参数；JSON模式由每档 json-mode 控制，不支持时关闭该参数并依赖提示词和服务端严格解析。推理模型若不支持temperature则不配置temperature。首期不支持供应商专属 `max_completion_tokens` 等参数转换，须选择兼容 `max_tokens` 的接口。
 
@@ -31,31 +31,30 @@
 - `HERMES_AUTOMATED_USER_IDS`（默认取 `.env` 的 `BOT_SPEAKER_IDS`）：与记忆服务拒收机器人来源的名单同源。
 - `.env` 只允许纯 `KEY=value`：不加引号、不写行内注释、URL 不以 `/` 结尾、逗号列表不加空格，否则 Spring 与 Compose 读到的值会不一致。IDE 启动也可改用运行配置的 Env file。
 
-在部署者私有配置中加群白名单，chatId来自会话接口，不能用群号或groupId替代：
+在部署者配置中设置全群默认值（控制接口中的 chatId 来自会话，不是群号或 groupId）：
 
 ```yaml
 im:
   hermes:
-    groups:
-      "实际chatId":
-        enabled: true
-        manager-ids: ["受委托的真实群员ID"]
-        passive-enabled: true       # 该群被动插话总开关，改这里即可
-        wake-mode: HYBRID           # MENTION / PASSIVE / HYBRID
-        passive-probability: 0.5
-        keywords: [Java, 音乐]
-        search-enabled: true
-        memory-read: true
-        memory-write: true
-        time-zone: Asia/Shanghai
-        quiet-start: "23:00"
-        quiet-end: "08:00"
+    default-group:
+      enabled: true
+      manager-ids: ["受委托的真实群员ID"]
+      passive-enabled: true
+      wake-mode: HYBRID           # MENTION / PASSIVE / HYBRID
+      passive-probability: 0.5
+      keywords: [Java, 音乐]
+      search-enabled: true
+      memory-read: true
+      memory-write: true
+      time-zone: Asia/Shanghai
+      quiet-start: "23:00"
+      quiet-end: "08:00"
 ```
 
 - MENTION：直接点名和已关联语义续问；不被动插入其他话题。
 - HYBRID：规则候选+采样+Router判定；PASSIVE：不依赖关键词筛选，仍受采样/预算/节奏限制。
 - 直接点名不受被动冷却，但受独立小时配额、预算、权限、安全和并发限制。
-- 本项目群表目前没有群主/管理员角色字段，不能凭空识别群主。平台 `ImUser.isAdmin` 或明确配置的 `manager-ids` 才能管理；委托经理必须仍在群中。
+- 群主或群管理员可修改本群总开关；平台管理员和配置的委托经理还可管理其他策略及记忆。`manager-ids` 现在是全群共用委托名单，且必须是目标群有效成员；迁移前应审核其跨群管理权限。
 - 机器人是配置保留身份，不创建MySQL成员，不显示为真正在线成员。若真实用户ID与botId冲突，停止机器人发言。头像应为空或应用存储桶资源，不填写任意外站头像。
 
 ## 3. Mem0 Docker：已并入主Compose
@@ -95,7 +94,7 @@ docker compose up -d --build hermes-memory hermes-qdrant
 | POST `/memory/mine/delete` | `{"confirmation":"DELETE_MY_MEMORY"}`，逻辑删除本人并退出记忆 |
 | POST `/memory/clear` | 管理员 `{"confirmation":"CLEAR_GROUP_MEMORY"}`，清空本群逻辑记忆 |
 
-被动插话开关位于 yml 的 `groups.<chatId>.passive-enabled`：改成 `true` 并重启后端即开始被动参与，无需先调接口；配置为 `false` 的群，PUT `{"passiveEnabled":true}` 仍会被拒（`updatePolicy` 保持配置上界）。群内经理想临时安静，PUT `{"passiveEnabled":false}` 现闭生效，`true` 只表示撤销现场关闭。整体暂停 PUT `{"enabled":false}`；再启用 `{"enabled":true}`，旧窗口不会复活。注意这取消了“入群同意”这一步：对外运营前需确认符合你的合规口径，成员仍只拥有记忆退出与经理关闭两条途径。
+被动插话默认开关位于 `default-group.passive-enabled`；Mongo 每群独立，只能在默认配置上界内关闭或恢复。群主或群管理员可 PUT `{"enabled":false}` 关闭本群，再用 `true` 恢复；平台管理员和委托经理还可控制被动发言等字段。全局关闭或默认配置关闭时，群控制不能绕过上界；旧窗口在代际变更后不会复活。启用不再要求逐群加入白名单，上线前需完成合规评估。
 
 记忆删除操作由独立控制锁串行，Mongo操作token做CAS；失败保留隐私拒绝或组记忆屏蔽，不能由旧请求成功回调覆盖新删除。HTTP完成表示逻辑删除生效，远端物理清理异步完成，备份另受保留期限约束。group clear失败应重试同一控制动作，不手工删除tombstone。
 
@@ -123,4 +122,6 @@ docker compose up -d --build hermes-memory hermes-qdrant
 
 Actuator默认暴露metrics沿用现有项目配置，新增指标前缀 `hermes.events`、`hermes.replies`、`hermes.failures`、`hermes.pipeline.duration`、`hermes.llm.calls`、`hermes.llm.tokens`、`hermes.memory.writes`。避免把chatId/userId作为高基数指标标签。通过现有metrics接口查看各模型层与错误stage。
 
-上线前由操作者核对：未授权群零外调、同群多实例只生成一轮、停用再启用旧窗口不复活、生成中撤回不继续引用、optout/clear并发失败保持屏蔽、供应商超时不拖慢IM、源URL真实、Docker重启记忆仍在、数据目录及.env不进入Git。本文没有任何已通过的运行验收记录。
+旧的 `groups.<chatId>` 配置不再生效，残留非空配置会使启动失败；升级前须迁移为 `default-group`，并审核原本各群不同的授权上界。旧 Mongo 群控制和隐私记录仍以环境、机器人、chatId 为键继续生效。若关闭全局记忆子功能，也须将 `default-group.memory-read` 和 `memory-write` 同时关闭，否则全局启用时配置校验失败。多实例滚动升级时旧版本不能发现新索引窗口，建议停机统一升级；已有未索引的旧窗口可能丢失，正常 IM 消息不受影响。
+
+上线前由操作者核对：无效群零外调、同群多实例只生成一轮、停用再启用旧窗口不复活、生成中撤回不继续引用、optout/clear并发失败保持屏蔽、供应商超时不拖慢IM、源URL真实、Docker重启记忆仍在、数据目录及.env不进入Git。本文没有任何已通过的运行验收记录。

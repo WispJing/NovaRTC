@@ -17,14 +17,14 @@ public class HermesPolicyController {
     private final HermesAccessService access;
 
     @GetMapping
-    public HermesAccessService.PolicyView get(@PathVariable String chatId) {
+    public HermesAccessService.PolicyView get(@PathVariable("chatId") String chatId) {
         access.requireMember(chatId, UserContextHolder.getUserId());
         return access.view(chatId);
     }
 
     @PutMapping
-    public HermesAccessService.PolicyView update(@PathVariable String chatId, @RequestBody GroupUpdate request) {
-        access.requireManager(chatId, UserContextHolder.getUserId());
+    public HermesAccessService.PolicyView update(@PathVariable("chatId") String chatId, @RequestBody GroupUpdate request) {
+        access.requirePolicyManager(chatId, UserContextHolder.getUserId(), request);
         access.updatePolicy(chatId, request);
         return access.view(chatId);
     }

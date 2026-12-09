@@ -43,6 +43,8 @@ public class HermesService {
     private final ThreadPoolTaskExecutor executor;
     private final ThreadPoolTaskExecutor memoryExecutor;
     private ScheduledExecutorService poller;
+    // 仅调度线程访问；翻页可越过其他实例仍持锁的窗口，尾页后回到起点。
+    private long pollOffset;
 
     public HermesService(HermesProperties properties, HermesAccessService access, HermesChatAdapter chat,
                          HermesTextPolicy texts, HermesWindowStore windows, HermesStateService state,
@@ -69,8 +71,8 @@ public class HermesService {
             return;
         }
         // 启动即回显生效配置，避免 src 与 target/classes 不同步导致的静默失效；不输出任何密钥。
-        log.info("Hermes 已启用 botId={} environment={} 白名单群={} 记忆={} 搜索={}", properties.getBotId(),
-                properties.getEnvironment(), properties.getGroups().keySet(),
+        log.info("Hermes 已启用 botId={} environment={} 全群默认策略 记忆={} 搜索={}", properties.getBotId(),
+                properties.getEnvironment(),
                 properties.getMemory().isEnabled(), properties.getSearch().isEnabled());
         poller = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread thread = new Thread(r, "HERMES-WINDOW-POLL");
@@ -86,8 +88,7 @@ public class HermesService {
     }
 
     public void onPersisted(ChatMessage.MsgBody message) {
-        if (!properties.isEnabled() || !message.getIsGroup() || message.getMessageType() != ChatMessage.MessageType.TEXT
-                || !properties.getGroups().containsKey(message.getGroupChatInfo().getChatId())) return;
+        if (!properties.isEnabled() || !message.getIsGroup() || message.getMessageType() != ChatMessage.MessageType.TEXT) return;
         submit(executor, () -> receive(message.getMessageId()), "intake");
     }
 
@@ -107,6 +108,7 @@ public class HermesService {
             if (properties.getMemory().isEnabled() && policy.isMemoryWrite() && texts.memoryCandidate(message.getMessageText())) {
                 submit(memoryExecutor, () -> remember(messageId, chatId, generation), "memory");
             }
+            if (!generation.equals(access.generation(chatId))) return;
             windows.append(chatId, messageId, message.getChatSeq(), texts.directlyAddressed(message.getMessageText()), generation);
         } catch (RuntimeException failure) {
             fail("intake");
@@ -115,10 +117,17 @@ public class HermesService {
 
     private void poll() {
         if (!properties.isEnabled()) return;
-        for (String chatId : properties.getGroups().keySet()) {
+        java.util.Set<String> due;
+        try {
+            due = windows.dueChats(pollOffset);
+            pollOffset = due.size() < 100 ? 0 : pollOffset + due.size();
+        } catch (RuntimeException failure) {
+            fail("schedule");
+            return;
+        }
+        for (String chatId : due) {
             String owner = null;
             try {
-                if (!windows.pending(chatId) || access.policy(chatId) == null) continue;
                 owner = state.acquire(chatId);
                 if (owner == null) continue;
                 final String token = owner;
@@ -298,9 +307,10 @@ public class HermesService {
 
     /** 已落库撤回立即由检索端排除来源；远端物理失效异步执行，不拖慢撤回接口。 */
     public void onRecalled(String chatId, String messageId) {
-        if (!properties.isEnabled() || !properties.getMemory().isEnabled() || !properties.getGroups().containsKey(chatId)) return;
+        if (!properties.isEnabled() || !properties.getMemory().isEnabled()) return;
         submit(memoryExecutor, () -> {
             try {
+                if (access.groupId(chatId) == null) return;
                 memory.invalidateSource(conversation.scope(chatId), messageId,
                         System.currentTimeMillis() + properties.getMemory().getTimeoutSeconds() * 1000L);
             } catch (RuntimeException failure) { fail("memory_invalidate"); }

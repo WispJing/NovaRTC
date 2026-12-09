@@ -10,10 +10,10 @@ import java.net.URI;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.List;
 import java.util.Set;
 
 /** Hermes 配置；关闭功能时不要求供应商密钥。endpoint 为完整请求地址。 */
@@ -30,6 +30,8 @@ public class HermesProperties {
     private Set<String> automatedUserIds = new LinkedHashSet<>();
     private String persona = "你是 Hermes，一个群聊 AI 助手。友善、克制、简洁，不伪装真人，不编造事实。";
     private List<String> blockedTerms = new ArrayList<>();
+    private GroupPolicy defaultGroup = new GroupPolicy();
+    /** 仅用于拒绝未迁移的旧配置，绝不参与授权。 */
     private Map<String, GroupPolicy> groups = new LinkedHashMap<>();
     private Models models = new Models();
     private Search search = new Search();
@@ -142,6 +144,7 @@ public class HermesProperties {
     /** 仅在全局启用时校验依赖；错误只描述配置项，不输出配置值。 */
     @PostConstruct
     public void validate() {
+        require(groups == null || groups.isEmpty(), "groups removed; migrate to default-group");
         if (!enabled) {
             return;
         }
@@ -184,19 +187,17 @@ public class HermesProperties {
             require(text(memory.apiKey) && bounded(memory.timeoutSeconds, 60) && bounded(memory.topK, 50)
                     && bounded(memory.maxChars, 100000), "memory");
         }
-        require(groups != null, "groups");
-        groups.forEach((chatId, policy) -> {
-            require(text(chatId) && policy != null && policy.wakeMode != null, "groups.entry");
-            try {
-                ZoneId.of(policy.timeZone);
-            } catch (RuntimeException e) {
-                throw new IllegalStateException("Invalid Hermes configuration: groups.timeZone");
-            }
-            require(Double.isFinite(policy.passiveProbability) && policy.passiveProbability >= 0
-                    && policy.passiveProbability <= 1, "groups.passiveProbability");
-            require((policy.quietStart == null) == (policy.quietEnd == null), "groups.quietHours");
-            require(!(policy.memoryRead || policy.memoryWrite) || memory.enabled, "groups.memory");
-        });
+        GroupPolicy policy = defaultGroup;
+        require(policy != null && policy.wakeMode != null, "defaultGroup");
+        try {
+            ZoneId.of(policy.timeZone);
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("Invalid Hermes configuration: defaultGroup.timeZone");
+        }
+        require(Double.isFinite(policy.passiveProbability) && policy.passiveProbability >= 0
+                && policy.passiveProbability <= 1, "defaultGroup.passiveProbability");
+        require((policy.quietStart == null) == (policy.quietEnd == null), "defaultGroup.quietHours");
+        require(!(policy.memoryRead || policy.memoryWrite) || memory.enabled, "defaultGroup.memory");
     }
 
     public static void validateProfile(ModelProfile profile) {

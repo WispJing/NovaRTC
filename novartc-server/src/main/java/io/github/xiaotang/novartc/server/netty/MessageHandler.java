@@ -7,6 +7,7 @@ import io.github.xiaotang.novartc.server.hermes.application.HermesService;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.github.xiaotang.novartc.server.queue.ChatDispatchService;
 import io.github.xiaotang.novartc.server.service.MessagePersistenceService;
+import io.github.xiaotang.novartc.server.service.GroupManagementService;
 import io.github.xiaotang.novartc.server.service.UserRelationCacheService;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
@@ -26,6 +27,7 @@ public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgB
     private final MessagePersistenceService messagePersistenceService;
     private final UserRelationCacheService userRelationCacheService;
     private final RiskControlService riskControlService;
+    private final GroupManagementService groupManagementService;
     private final ImMessageWorkerPool imMessageWorkerPool;
     private final HermesService hermesService;
 
@@ -71,6 +73,19 @@ public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgB
                 return;
             }
 
+            if (msgBody.getIsGroup()) {
+                if (!msgBody.hasGroupChatInfo()) {
+                    WebSocketMsgHandler.sendSystemMessage(ctx, "群聊信息无效");
+                    return;
+                }
+                String error = groupManagementService.validateSend(userId,
+                        msgBody.getGroupChatInfo().getGroupId(), msgBody.getGroupChatInfo().getChatId());
+                if (StringUtils.isNotBlank(error)) {
+                    WebSocketMsgHandler.sendSystemMessage(ctx, error);
+                    return;
+                }
+            }
+
             if (!canSendMessage(userId, msgBody)) {
                 ChatMsgLog.msgLog.warn("message blocked because sender {} and target {} are not friends",
                         userId,
@@ -79,7 +94,9 @@ public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgB
                 return;
             }
 
-            MessagePersistenceService.PersistResult result = messagePersistenceService.persistOnce(msgBody, userId);
+            MessagePersistenceService.PersistResult result = msgBody.getIsGroup()
+                    ? groupManagementService.persistGroupMessage(msgBody, userId)
+                    : messagePersistenceService.persistOnce(msgBody, userId);
             ChatMessage.MsgBody persistedMessage = result.message();
             if (!result.created()) {
                 ctx.writeAndFlush(persistedMessage);

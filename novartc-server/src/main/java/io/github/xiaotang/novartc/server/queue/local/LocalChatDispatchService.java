@@ -26,14 +26,14 @@ public class LocalChatDispatchService implements ChatDispatchService {
     private static final Logger log = LoggerFactory.getLogger(LocalChatDispatchService.class);
     private final LocalSessionDispatcher localSessionDispatcher;
     private final ChatDeliveryGuard chatDeliveryGuard;
-    private final UserRelationCacheService userRelationCacheService;
+    private final io.github.xiaotang.novartc.server.service.GroupManagementService groups;
 
     @Override
     public void dispatch(ChatMessage.MsgBody message) {
         // 根据消息类型解析接收者
         if (message.getIsGroup()) {
             String groupId = message.getGroupChatInfo().getGroupId();
-            Set<String> members = userRelationCacheService.getGroupMemberUserIds(groupId);
+            Set<String> members = groups.activeMembers(groupId, message.getGroupChatInfo().getChatId());
             if (members.isEmpty()) {
                 log.warn("群消息无接收成员 groupId={} messageId={}", groupId, message.getMessageId());
             }

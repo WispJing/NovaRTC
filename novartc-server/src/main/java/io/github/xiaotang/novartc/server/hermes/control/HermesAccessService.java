@@ -17,6 +17,7 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -28,7 +29,7 @@ import java.util.HashSet;
 import java.util.UUID;
 
 /**
- * 配置白名单是授权上界；Mongo 只收窄功能开关，不能扩大服务器授权。
+ * 群默认配置是授权上界；Mongo 按群只收窄功能开关，不能扩大服务器授权。
  * 控制/隐私读取故障直接抛出，调用方必须停止 AI/记忆，不能回退初始同意。
  * 两个集合均以作用域复合 _id 唯一定位；不设置 TTL，尤其 opt-out 不得自动过期。
  */
@@ -42,11 +43,12 @@ public class HermesAccessService {
     private final ImGroupMemberMapper members;
     private final ImUserMapper users;
     private final MongoTemplate mongo;
+    private final JdbcTemplate jdbc;
 
     /** 运行时有效策略；停用、未授权、群不存在均返回 null。 */
     public GroupPolicy policy(String chatId) {
         if (!properties.isEnabled()) return null;
-        GroupPolicy configured = properties.getGroups().get(chatId);
+        GroupPolicy configured = properties.getDefaultGroup();
         if (configured == null || !configured.isEnabled() || groupId(chatId) == null) return null;
         GroupPolicy result = merged(chatId, configured);
         return result.isEnabled() ? result : null;
@@ -101,18 +103,36 @@ public class HermesAccessService {
         if (!member(chatId, userId)) throw new BusinessException(ResultCode.FORBIDDEN);
     }
 
-    /** 平台管理员可以非群成员；配置委托管理员必须仍是有效群成员。不存在虚构的群角色。 */
+    /** 平台管理员可以非群成员；配置委托管理员必须仍是有效群成员。 */
     public void requireManager(String chatId, String userId) {
         requireGroup(chatId);
         if (userId == null || userId.isBlank()) throw new BusinessException(ResultCode.UNAUTHORIZED);
         ImUser user = users.selectById(userId);
         if (user == null || !Boolean.FALSE.equals(user.getIsDeleted())) throw new BusinessException(ResultCode.FORBIDDEN);
         if (Boolean.TRUE.equals(user.getIsAdmin())) return;
-        GroupPolicy configured = properties.getGroups().get(chatId);
+        GroupPolicy configured = properties.getDefaultGroup();
         if (configured == null || configured.getManagerIds() == null || !configured.getManagerIds().contains(userId)) {
             throw new BusinessException(ResultCode.FORBIDDEN);
         }
         requireMember(chatId, userId);
+    }
+
+    /** 群主和群管理员仅可修改总开关；其他字段仍需原有管理权限。 */
+    public void requirePolicyManager(String chatId, String userId, GroupUpdate request) {
+        if (request == null || request.passiveEnabled() != null || request.searchEnabled() != null
+                || request.memoryRead() != null || request.memoryWrite() != null) {
+            requireManager(chatId, userId);
+            return;
+        }
+        requireGroup(chatId);
+        if (userId == null || userId.isBlank()) throw new BusinessException(ResultCode.UNAUTHORIZED);
+        ImUser user = users.selectById(userId);
+        if (user == null || !Boolean.FALSE.equals(user.getIsDeleted())) throw new BusinessException(ResultCode.FORBIDDEN);
+        Integer managers = jdbc.queryForObject("SELECT COUNT(*) FROM im_group_member m JOIN im_group_chat g ON g.id=m.group_id "
+                        + "WHERE g.chat_id=? AND g.is_deleted=0 AND m.user_id=? AND m.is_deleted=0 "
+                        + "AND m.member_role IN ('OWNER','ADMIN')", Integer.class, chatId, userId);
+        if (managers != null && managers > 0) return;
+        requireManager(chatId, userId);
     }
 
     /** 缺少控制文档时始终是同一个默认版本，不能每次读生成随机值。 */
@@ -202,19 +222,21 @@ public class HermesAccessService {
         return document != null && Boolean.TRUE.equals(document.getBoolean("memoryBlocked"));
     }
 
-    /** 管理展示不依赖全局运行开关，但仍要求配置白名单；不返回 managerIds。 */
+    /** 管理展示不依赖全局运行开关，但仍要求有效群；不返回 managerIds。 */
     public PolicyView view(String chatId) {
         requireGroup(chatId);
-        GroupPolicy merged = merged(chatId, requireConfigured(chatId));
+        GroupPolicy configured = requireConfigured(chatId);
+        GroupPolicy merged = merged(chatId, configured);
         return new PolicyView(merged.isEnabled(), merged.isPassiveEnabled(), merged.isSearchEnabled(),
-                merged.isMemoryRead(), merged.isMemoryWrite(), merged.getTimeZone(), merged.getQuietStart(), merged.getQuietEnd());
+                merged.isMemoryRead(), merged.isMemoryWrite(), merged.getTimeZone(), merged.getQuietStart(), merged.getQuietEnd(),
+                configured.isEnabled(), properties.isEnabled());
     }
 
     private GroupPolicy merged(String chatId, GroupPolicy configured) {
         Document document = control(chatId);
         GroupPolicy result = new GroupPolicy();
         result.setEnabled(configured.isEnabled() && permitted(document, "enabled"));
-        // 被动插话开关以 yml 的 im.hermes.groups.<chatId>.passive-enabled 为准；Mongo 只能把它收窄为 false。
+        // Mongo 只能收窄适用于所有群的默认配置。
         result.setPassiveEnabled(configured.isPassiveEnabled() && permitted(document, "passiveEnabled"));
         result.setSearchEnabled(configured.isSearchEnabled() && permitted(document, "searchEnabled"));
         boolean blocked = document != null && Boolean.TRUE.equals(document.getBoolean("memoryBlocked"));
@@ -235,7 +257,7 @@ public class HermesAccessService {
     }
 
     private GroupPolicy requireConfigured(String chatId) {
-        GroupPolicy configured = properties.getGroups().get(chatId);
+        GroupPolicy configured = properties.getDefaultGroup();
         if (configured == null) throw new BusinessException(ResultCode.FORBIDDEN);
         return configured;
     }
@@ -277,5 +299,6 @@ public class HermesAccessService {
     }
 
     public record PolicyView(boolean enabled, boolean passiveEnabled, boolean searchEnabled, boolean memoryRead,
-                             boolean memoryWrite, String timeZone, LocalTime quietStart, LocalTime quietEnd) { }
+                             boolean memoryWrite, String timeZone, LocalTime quietStart, LocalTime quietEnd,
+                             boolean configuredEnabled, boolean globallyEnabled) { }
 }
