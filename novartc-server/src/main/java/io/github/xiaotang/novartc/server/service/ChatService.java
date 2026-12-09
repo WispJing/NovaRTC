@@ -31,6 +31,8 @@ public interface ChatService {
 
     List<String> unreadMessageIds(String chatId);
 
+    List<String> markReadIds(String chatId, List<String> messageIds);
+
     /**
      * 撤回当前用户在指定会话中 2 分钟内发送的消息，删除关联文件并通知对端。
      */

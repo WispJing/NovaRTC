@@ -9,15 +9,15 @@ import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Repository;
 
-import org.springframework.data.util.CloseableIterator;
-
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Created on 2026/3/24 10:20
@@ -91,7 +91,8 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
         if (throughChatSeq != null) criteria = criteria.and("chat_seq").lte(throughChatSeq);
         Query query = Query.query(criteria).cursorBatchSize(batchSize);
         query.fields().include("message_id");
-        try (CloseableIterator<IMMessage> cursor = mongoTemplate.stream(query, IMMessage.class)) {
+        try (Stream<IMMessage> stream = mongoTemplate.stream(query, IMMessage.class)) {
+            Iterator<IMMessage> cursor = stream.iterator();
             List<String> batch = new ArrayList<>(batchSize);
             while (cursor.hasNext()) {
                 String messageId = cursor.next().getMessageId();
@@ -123,6 +124,13 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
                         LinkedHashMap::new,
                         Collectors.mapping(IMMessage::getMessageId, Collectors.toList())
                 ));
+    }
+
+    @Override
+    public List<IMMessage> findByChatIdAndMessageIds(String chatId, List<String> messageIds) {
+        Query query = Query.query(Criteria.where("chat_id").is(chatId).and("message_id").in(messageIds));
+        query.fields().include("message_id").include("sender_id");
+        return find(query);
     }
 
     @Override

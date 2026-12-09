@@ -73,6 +73,7 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
             if (id != null) {
                 entity.setId(id);
                 entity.setRequestFingerprint(fingerprint);
+                entity.setClientMessageId(key);
             }
             try {
                 imMessageRepository.insert(entity);

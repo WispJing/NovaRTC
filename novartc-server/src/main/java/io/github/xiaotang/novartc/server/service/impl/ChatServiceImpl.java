@@ -268,8 +268,31 @@ public class ChatServiceImpl implements ChatService {
     }
 
     @Override
+    public List<String> markReadIds(String chatId, List<String> messageIds) {
+        String userId = UserContextHolder.getUserId();
+        if (StringUtils.isBlank(chatId) || messageIds == null || messageIds.isEmpty()
+                || messageIds.size() > 100 || messageIds.stream().anyMatch(StringUtils::isBlank)) {
+            throw new ApplicationException("会话或消息标识无效（每批最多100条）");
+        }
+        validateChatAccess(chatId, userId);
+        List<String> ids = new ArrayList<>(new LinkedHashSet<>(messageIds));
+        List<IMMessage> messages = imMessageRepository.findByChatIdAndMessageIds(chatId, ids);
+        Set<String> found = messages.stream().map(IMMessage::getMessageId).collect(Collectors.toSet());
+        if (!found.containsAll(ids)) throw new ApplicationException("消息不存在于该会话");
+        List<String> otherIds = messages.stream()
+                .filter(message -> !StringUtils.equals(userId, message.getSenderId()))
+                .map(IMMessage::getMessageId).distinct().toList();
+        if (!otherIds.isEmpty()) imReadStatusRepository.upsertReadStatuses(userId, otherIds);
+        // 并发请求下不能通过先查后写计算新增数；只返回已确认的消息标识。
+        return otherIds;
+    }
+
+    @Override
     public List<String> unreadMessageIds(String chatId) {
         String userId = UserContextHolder.getUserId();
+        if (StringUtils.isBlank(chatId)) {
+            throw new ApplicationException("会话标识不能为空");
+        }
         validateChatAccess(chatId, userId);
         List<String> unread = new ArrayList<>();
         imMessageRepository.forEachOtherUserMessageIdBatch(chatId, userId, null, READ_BATCH_SIZE, batch -> {
@@ -485,6 +508,7 @@ public class ChatServiceImpl implements ChatService {
         }
 
         if (StringUtils.equals(message.getSenderId(), currentUserId)) {
+            vo.setClientMessageId(message.getClientMessageId());
             vo.setRead(Boolean.TRUE.equals(message.getIsGroup()) ? Boolean.FALSE : peerReadIds.contains(message.getMessageId()));
         } else {
             vo.setRead(currentUserReadIds.contains(message.getMessageId()));

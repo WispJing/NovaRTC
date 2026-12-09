@@ -54,6 +54,8 @@ public class IMMessage {
     private Integer chatType;
     @Field("request_fingerprint")
     private String requestFingerprint;
+    @Field("client_message_id")
+    private String clientMessageId;
     @Field("recalled")
     private Boolean recalled;
 }

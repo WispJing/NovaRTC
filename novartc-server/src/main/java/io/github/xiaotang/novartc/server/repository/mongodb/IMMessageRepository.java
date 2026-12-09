@@ -24,5 +24,7 @@ public interface IMMessageRepository extends BaseMongoDao<IMMessage> {
 
     Map<String, List<String>> findOtherUserMessageIdsByChatIds(List<String> chatIds, String currentUserId);
 
+    List<IMMessage> findByChatIdAndMessageIds(String chatId, List<String> messageIds);
+
     IMMessage findByMessageId(String messageId);
 }

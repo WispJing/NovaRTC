@@ -93,7 +93,9 @@ public class UserAuthHandler extends SimpleChannelInboundHandler<ChatMessage.Msg
 
         ChatAccessLog.log.info("用户鉴权通过: userNum={}", imUser.getUserNum());
 
-        sendAuthResult(channel, true, "认证通过");
+        // 仅承诺同一 Mongo 集合中同发送者与 clientMessageId 的持久化去重；
+        // 不承诺回执或消息分发成功。集群各实例必须共享集合且均支持该能力。
+        sendAuthResult(channel, true, "novartc:client-message-idempotency:v1");
         // 认证成功后移除 AuthHandler
         ctx.pipeline().remove(this);
     }

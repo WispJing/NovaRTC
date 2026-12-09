@@ -1,5 +1,6 @@
 package io.github.xiaotang.novartc.server.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 
 import java.time.Instant;
@@ -13,6 +14,8 @@ import java.time.Instant;
 @Data
 public class ChatHistoryVO {
     private String messageId;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String clientMessageId;
     private long chatSeq;
     private String chatId;
     private Boolean isGroup;

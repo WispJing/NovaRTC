@@ -4,6 +4,7 @@ import io.github.xiaotang.novartc.server.dto.ChatHistoryPageVO;
 import io.github.xiaotang.novartc.server.dto.ChatHistoryRequest;
 import io.github.xiaotang.novartc.server.dto.ChatInfoVO;
 import io.github.xiaotang.novartc.server.dto.ChatReadRequest;
+import io.github.xiaotang.novartc.server.dto.ChatReadIdsRequest;
 import io.github.xiaotang.novartc.server.dto.ChatRecallRequest;
 import io.github.xiaotang.novartc.server.service.ChatService;
 import lombok.RequiredArgsConstructor;
@@ -63,6 +64,18 @@ public class ChatController {
         }
         chatService.markRead(request.getChatId(), request.getThroughMessageId());
         return chatService.unreadMessageIds(request.getChatId());
+    }
+
+    /** 读取未读消息 ID 快照，不改变已读状态。 */
+    @PostMapping("/read/unread-ids")
+    public List<String> unreadMessageIds(@RequestBody ChatReadRequest request) {
+        return chatService.unreadMessageIds(request.getChatId());
+    }
+
+    /** 仅标记本次显式提交的消息，旧路由保留原语义。 */
+    @PostMapping("/read/ids")
+    public List<String> markReadIds(@RequestBody ChatReadIdsRequest request) {
+        return chatService.markReadIds(request.getChatId(), request.getMessageIds());
     }
 
     /**
