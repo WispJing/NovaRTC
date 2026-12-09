@@ -5,6 +5,7 @@ import io.github.xiaotang.novartc.server.config.IMConfigProperties;
 import io.github.xiaotang.novartc.server.entity.common.TokenKickMessage;
 import io.github.xiaotang.novartc.server.netty.LocalSessionDispatcher;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
+import io.github.xiaotang.novartc.server.queue.common.ChatDeliveryGuard;
 import io.github.xiaotang.novartc.server.queue.common.InstanceIdProvider;
 import io.github.xiaotang.novartc.server.queue.common.RocketMQHeader;
 import jakarta.annotation.PreDestroy;
@@ -45,6 +46,8 @@ public class RocketMQConsumerConfig {
     private InstanceIdProvider instanceIdProvider;
     @Autowired
     private LocalSessionDispatcher localSessionDispatcher;
+    @Autowired
+    private ChatDeliveryGuard chatDeliveryGuard;
 
     private DefaultMQPushConsumer chatConsumer;
     private DefaultMQPushConsumer presenceConsumer;
@@ -73,7 +76,9 @@ public class RocketMQConsumerConfig {
                     Set<String> targetUserId = Arrays.stream(userStr.split(",")).collect(Collectors.toSet());
                     targetUserId = targetUserId.stream().filter(localSessionDispatcher::isLocalChannel).collect(Collectors.toSet());
                     for (String userId : targetUserId) {
-                        localSessionDispatcher.sendToUser(userId, msgBody);
+                        if (chatDeliveryGuard.mayDeliver(msgBody)) {
+                            localSessionDispatcher.sendToUser(userId, msgBody);
+                        }
                     }
                 } catch (Exception e) {
                     logger.error("RocketMQ 会话消息消费失败", e);

@@ -422,8 +422,9 @@ public class AdminConsoleService {
         for (ChatInfoVO chat : chats) {
             IMMessage message = latestMessages.get(chat.getChatId());
             if (message != null) {
-                chat.setLastMessage(message.getMessageText());
-                chat.setLastMessageType(message.getMessageType());
+                boolean recalled = Boolean.TRUE.equals(message.getRecalled());
+                chat.setLastMessage(recalled ? "[消息已撤回]" : message.getMessageText());
+                chat.setLastMessageType(recalled ? "RECALL" : message.getMessageType());
                 chat.setLastMessageTime(message.getServerTime());
             }
             chat.setUnreadCount(unreadCounts.getOrDefault(chat.getChatId(), 0));
@@ -477,11 +478,15 @@ public class AdminConsoleService {
         vo.setSenderName(message.getSenderName());
         vo.setSenderAvatarUrl(message.getSenderAvatarUrl());
         vo.setMessageType(message.getMessageType());
-        vo.setMessageText(message.getMessageText());
+        boolean recalled = Boolean.TRUE.equals(message.getRecalled());
+        vo.setRecalled(recalled);
         vo.setServerTime(message.getServerTime());
         vo.setClientTime(message.getClientTime());
-        if (StringUtils.isNotBlank(message.getContentJson())) {
-            vo.setContent(JacksonUtil.toObject(message.getContentJson(), Object.class));
+        if (!recalled) {
+            vo.setMessageText(message.getMessageText());
+            if (StringUtils.isNotBlank(message.getContentJson())) {
+                vo.setContent(JacksonUtil.toObject(message.getContentJson(), Object.class));
+            }
         }
         vo.setRead(superAdmin ? Boolean.FALSE : readIds.contains(message.getMessageId()));
         return vo;

@@ -79,7 +79,12 @@ public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgB
                 return;
             }
 
-            ChatMessage.MsgBody persistedMessage = messagePersistenceService.persist(msgBody, userId);
+            MessagePersistenceService.PersistResult result = messagePersistenceService.persistOnce(msgBody, userId);
+            ChatMessage.MsgBody persistedMessage = result.message();
+            if (!result.created()) {
+                ctx.writeAndFlush(persistedMessage);
+                return;
+            }
             ChatMsgLog.msg(persistedMessage);
             // 独立内存队列；提交故障不能影响普通消息回执与分发。
             try {

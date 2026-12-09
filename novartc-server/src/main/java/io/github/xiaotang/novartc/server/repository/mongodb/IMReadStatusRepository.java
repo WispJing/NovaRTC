@@ -13,4 +13,6 @@ import java.util.Set;
  */
 public interface IMReadStatusRepository extends BaseMongoDao<IMReadStatus> {
     Set<String> findReadMessageIds(String userId, List<String> messageIds);
+
+    void upsertReadStatuses(String userId, List<String> messageIds);
 }

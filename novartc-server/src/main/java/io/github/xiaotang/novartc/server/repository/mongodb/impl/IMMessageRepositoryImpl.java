@@ -9,10 +9,14 @@ import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Repository;
 
+import org.springframework.data.util.CloseableIterator;
+
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 /**
@@ -68,13 +72,38 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
     }
 
     @Override
-    public List<String> findOtherUserMessageIds(String chatId, String currentUserId) {
-        Query query = Query.query(Criteria.where("chat_id").is(chatId).and("sender_id").ne(currentUserId));
+    public List<String> findOtherUserMessageIds(String chatId, String currentUserId, Long throughChatSeq) {
+        Criteria criteria = Criteria.where("chat_id").is(chatId).and("sender_id").ne(currentUserId);
+        if (throughChatSeq != null) criteria = criteria.and("chat_seq").lte(throughChatSeq);
+        Query query = Query.query(criteria);
         query.fields().include("message_id");
         return find(query).stream()
                 .map(IMMessage::getMessageId)
                 .filter(messageId -> messageId != null && !messageId.isBlank())
                 .toList();
+    }
+
+    @Override
+    public void forEachOtherUserMessageIdBatch(String chatId, String currentUserId, Long throughChatSeq,
+                                               int batchSize, Consumer<List<String>> consumer) {
+        if (batchSize <= 0) throw new IllegalArgumentException("batchSize must be positive");
+        Criteria criteria = Criteria.where("chat_id").is(chatId).and("sender_id").ne(currentUserId);
+        if (throughChatSeq != null) criteria = criteria.and("chat_seq").lte(throughChatSeq);
+        Query query = Query.query(criteria).cursorBatchSize(batchSize);
+        query.fields().include("message_id");
+        try (CloseableIterator<IMMessage> cursor = mongoTemplate.stream(query, IMMessage.class)) {
+            List<String> batch = new ArrayList<>(batchSize);
+            while (cursor.hasNext()) {
+                String messageId = cursor.next().getMessageId();
+                if (messageId == null || messageId.isBlank()) continue;
+                batch.add(messageId);
+                if (batch.size() == batchSize) {
+                    consumer.accept(batch);
+                    batch = new ArrayList<>(batchSize);
+                }
+            }
+            if (!batch.isEmpty()) consumer.accept(batch);
+        }
     }
 
     @Override

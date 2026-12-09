@@ -13,7 +13,6 @@ import io.github.xiaotang.novartc.server.dto.ChatHistoryVO;
 import io.github.xiaotang.novartc.server.dto.ChatInfoVO;
 import io.github.xiaotang.novartc.server.entity.mongodb.IMMessage;
 import io.github.xiaotang.novartc.server.hermes.application.HermesService;
-import io.github.xiaotang.novartc.server.entity.mongodb.IMReadStatus;
 import io.github.xiaotang.novartc.server.entity.mysql.ImFile;
 import io.github.xiaotang.novartc.server.entity.mysql.ImGroupChat;
 import io.github.xiaotang.novartc.server.entity.mysql.ImGroupMember;
@@ -55,6 +54,7 @@ import java.util.stream.Collectors;
 @Service
 public class ChatServiceImpl implements ChatService {
     private static final Logger logger = LoggerFactory.getLogger(ChatServiceImpl.class);
+    private static final int READ_BATCH_SIZE = 1000;
 
     /**
      * 撤回时限（分钟）
@@ -216,7 +216,7 @@ public class ChatServiceImpl implements ChatService {
         int pageSize = normalizeLimit(limit);
         ImSingleChat singleChat = validateChatAccess(chatId, currentUserId);
         if (markAsRead) {
-            markRead(chatId);
+            markRead(chatId, null);
         }
 
         List<IMMessage> messages = imMessageRepository.findHistory(chatId, beforeChatSeq, pageSize + 1);
@@ -249,28 +249,34 @@ public class ChatServiceImpl implements ChatService {
      * 将当前用户在指定会话中的未读消息批量标记为已读。
      */
     @Override
-    public void markRead(String chatId) {
+    public void markRead(String chatId, String throughMessageId) {
         String currentUserId = UserContextHolder.getUserId();
         if (StringUtils.isBlank(chatId)) {
             throw new ApplicationException("会话标识不能为空");
         }
-
         validateChatAccess(chatId, currentUserId);
-
-        List<String> unreadMessageIds = imMessageRepository.findOtherUserMessageIds(chatId, currentUserId);
-        if (unreadMessageIds.isEmpty()) {
-            return;
+        Long throughSeq = null;
+        if (throughMessageId != null) {
+            IMMessage boundary = imMessageRepository.findByMessageId(throughMessageId);
+            if (boundary == null || !StringUtils.equals(chatId, boundary.getChatId()) || boundary.getChatSeq() <= 0) {
+                throw new ApplicationException("已读边界消息不存在于该会话");
+            }
+            throughSeq = boundary.getChatSeq();
         }
+        imMessageRepository.forEachOtherUserMessageIdBatch(chatId, currentUserId, throughSeq, READ_BATCH_SIZE,
+                batch -> imReadStatusRepository.upsertReadStatuses(currentUserId, batch));
+    }
 
-        Set<String> existingReadIds = imReadStatusRepository.findReadMessageIds(currentUserId, unreadMessageIds);
-        List<IMReadStatus> inserts = unreadMessageIds.stream()
-                .filter(messageId -> !existingReadIds.contains(messageId))
-                .map(messageId -> createReadStatus(currentUserId, messageId))
-                .toList();
-
-        if (!inserts.isEmpty()) {
-            imReadStatusRepository.insertBatch(inserts);
-        }
+    @Override
+    public List<String> unreadMessageIds(String chatId) {
+        String userId = UserContextHolder.getUserId();
+        validateChatAccess(chatId, userId);
+        List<String> unread = new ArrayList<>();
+        imMessageRepository.forEachOtherUserMessageIdBatch(chatId, userId, null, READ_BATCH_SIZE, batch -> {
+            Set<String> read = imReadStatusRepository.findReadMessageIds(userId, batch);
+            batch.stream().filter(id -> !read.contains(id)).forEach(unread::add);
+        });
+        return unread;
     }
 
     /**
@@ -290,6 +296,7 @@ public class ChatServiceImpl implements ChatService {
         if (!StringUtils.equals(message.getSenderId(), currentUserId)) {
             throw new BusinessException(ResultCode.FORBIDDEN.code(), "只能撤回自己的消息");
         }
+        validateChatAccess(chatId, currentUserId);
         if (Boolean.TRUE.equals(message.getRecalled())) {
             throw new BusinessException(ResultCode.PARAM_ERROR.code(), "消息已被撤回");
         }
@@ -465,12 +472,16 @@ public class ChatServiceImpl implements ChatService {
         vo.setSenderName(message.getSenderName());
         vo.setSenderAvatarUrl(message.getSenderAvatarUrl());
         vo.setMessageType(message.getMessageType());
-        vo.setMessageText(message.getMessageText());
-        vo.setRecalled(Boolean.TRUE.equals(message.getRecalled()));
+        boolean recalled = Boolean.TRUE.equals(message.getRecalled());
+        vo.setRecalled(recalled);
         vo.setServerTime(message.getServerTime());
         vo.setClientTime(message.getClientTime());
-        if (StringUtils.isNotBlank(message.getContentJson())) {
-            vo.setContent(JacksonUtil.toObject(message.getContentJson(), Object.class));
+        // 保留持久化原文供服务端审计，但不向客户端返回撤回消息的正文或附件。
+        if (!recalled) {
+            vo.setMessageText(message.getMessageText());
+            if (StringUtils.isNotBlank(message.getContentJson())) {
+                vo.setContent(JacksonUtil.toObject(message.getContentJson(), Object.class));
+            }
         }
 
         if (StringUtils.equals(message.getSenderId(), currentUserId)) {
@@ -508,34 +519,15 @@ public class ChatServiceImpl implements ChatService {
     }
 
     private Map<String, Integer> countUnreadMessages(List<String> chatIds, String currentUserId) {
-        Map<String, List<String>> messageIdsByChat = imMessageRepository
-                .findOtherUserMessageIdsByChatIds(chatIds, currentUserId);
-        List<String> messageIds = messageIdsByChat.values().stream()
-                .flatMap(List::stream)
-                .distinct()
-                .toList();
-        if (messageIds.isEmpty()) {
-            return Map.of();
+        Map<String, Integer> counts = new java.util.HashMap<>();
+        for (String chatId : chatIds) {
+            imMessageRepository.forEachOtherUserMessageIdBatch(chatId, currentUserId, null, READ_BATCH_SIZE, batch -> {
+                Set<String> read = imReadStatusRepository.findReadMessageIds(currentUserId, batch);
+                int unread = (int) batch.stream().filter(id -> !read.contains(id)).count();
+                counts.merge(chatId, unread, Integer::sum);
+            });
         }
-
-        Set<String> readMessageIds = imReadStatusRepository.findReadMessageIds(currentUserId, messageIds);
-        return messageIdsByChat.entrySet().stream().collect(Collectors.toMap(
-                Map.Entry::getKey,
-                entry -> (int) entry.getValue().stream()
-                        .filter(messageId -> !readMessageIds.contains(messageId))
-                        .count()
-        ));
-    }
-
-    private IMReadStatus createReadStatus(String currentUserId, String messageId) {
-        IMReadStatus readStatus = new IMReadStatus();
-        String id = StringUtil.uuid32();
-        readStatus.setId(id);
-        readStatus.setRead_status_id(id);
-        readStatus.setMessage_id(messageId);
-        readStatus.setUser_id(currentUserId);
-        readStatus.setRead_at(Instant.now());
-        return readStatus;
+        return counts;
     }
 
     private String resolvePeerUserId(ImSingleChat singleChat, String currentUserId) {

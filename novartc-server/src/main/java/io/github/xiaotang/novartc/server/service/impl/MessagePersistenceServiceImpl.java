@@ -1,6 +1,17 @@
 package io.github.xiaotang.novartc.server.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import io.github.xiaotang.novartc.common.exception.ApplicationException;
+import io.github.xiaotang.novartc.server.entity.mysql.ImFriend;
+import io.github.xiaotang.novartc.server.entity.mysql.ImGroupChat;
+import io.github.xiaotang.novartc.server.entity.mysql.ImGroupMember;
+import io.github.xiaotang.novartc.server.entity.mysql.ImSingleChat;
+import io.github.xiaotang.novartc.server.entity.mysql.ImUser;
+import io.github.xiaotang.novartc.server.mapper.ImFriendMapper;
+import io.github.xiaotang.novartc.server.mapper.ImGroupChatMapper;
+import io.github.xiaotang.novartc.server.mapper.ImGroupMemberMapper;
+import io.github.xiaotang.novartc.server.mapper.ImSingleChatMapper;
+import io.github.xiaotang.novartc.server.mapper.ImUserMapper;
 import io.github.xiaotang.novartc.common.util.JacksonUtil;
 import io.github.xiaotang.novartc.common.util.MessageIdUtil;
 import io.github.xiaotang.novartc.server.entity.mongodb.IMMessage;
@@ -28,21 +39,77 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
     private final ChatSeqService chatSeqService;
     private final MessageIdUtil messageIdUtil;
     private final MinioUrlResolver minioUrlResolver;
+    private final ImSingleChatMapper singleChats;
+    private final ImGroupChatMapper groups;
+    private final ImGroupMemberMapper groupMembers;
+    private final ImFriendMapper friends;
+    private final ImUserMapper users;
 
     /**
      * 持久化消息并返回补全消息编号、发送人等信息后的消息体。
      */
     @Override
     public ChatMessage.MsgBody persist(ChatMessage.MsgBody message, String authenticatedUserId) {
-        String chatId = resolveChatId(message);
-        long chatSeq = chatSeqService.nextSeq(chatId);
-        Instant serverTime = Instant.now();
-        // 正式消息编号只由服务端生成，避免客户端自定义 ID 与持久化记录不一致。
-        String messageId = String.valueOf(messageIdUtil.nextId());
+        return persistOnce(message, authenticatedUserId).message();
+    }
 
-        ChatMessage.MsgBody persistedMessage = rebuildMessage(message, authenticatedUserId, messageId);
-        imMessageRepository.insert(toEntity(persistedMessage, chatSeq, serverTime));
-        return persistedMessage;
+    @Override
+    public PersistResult persistOnce(ChatMessage.MsgBody message, String authenticatedUserId) {
+        validateSend(message, authenticatedUserId);
+        String key = message.getClientMessageId();
+        if (!key.isEmpty() && !key.matches("[A-Za-z0-9_-]{1,128}")) {
+            throw new ApplicationException("无效的客户端消息标识");
+        }
+        String id = key.isEmpty() ? null : "client-" + hash((authenticatedUserId + "\n" + key).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        // 不信任客户端声明的服务器 ID 或发送者展示信息；其余请求内容必须完全一致。
+        ChatMessage.MsgBody canonical = message.toBuilder().clearMessageId().clearClientMessageId()
+                .setSender(ChatMessage.User.newBuilder().setUserId(authenticatedUserId)).build();
+        String fingerprint = hash(canonical.toByteArray());
+        IMMessage existing = id == null ? null : imMessageRepository.findById(id);
+        if (existing == null) {
+            String messageId = String.valueOf(messageIdUtil.nextId());
+            ChatMessage.MsgBody persisted = rebuildMessage(message, authenticatedUserId, messageId);
+            IMMessage entity = toEntity(persisted, chatSeqService.nextSeq(resolveChatId(message)), Instant.now());
+            if (id != null) {
+                entity.setId(id);
+                entity.setRequestFingerprint(fingerprint);
+            }
+            try {
+                imMessageRepository.insert(entity);
+                return new PersistResult(persisted, true);
+            } catch (DuplicateKeyException duplicate) {
+                existing = id == null ? null : imMessageRepository.findById(id);
+                if (existing == null) throw duplicate;
+            }
+        }
+        if (!authenticatedUserId.equals(existing.getSenderId()) || !fingerprint.equals(existing.getRequestFingerprint())) {
+            throw new ApplicationException("客户端消息标识与原请求冲突");
+        }
+        // 撤回记录保留原文，只向发送者返回不含内容的撤回确认。
+        if (Boolean.TRUE.equals(existing.getRecalled())) {
+            return new PersistResult(message.toBuilder().setMessageId(existing.getMessageId())
+                    .setSender(ChatMessage.User.newBuilder().setUserId(authenticatedUserId))
+                    .setMessageType(ChatMessage.MessageType.RECALL)
+                    .setRecallContent(ChatMessage.RecallContent.newBuilder()
+                            .setRecallMessageId(existing.getMessageId()).setOperatorId(authenticatedUserId))
+                    .build(), false);
+        }
+        // 重试回执使用首次持久化的发送者资料，而不是可能已变化的重试请求资料。
+        ChatMessage.User originalSender = ChatMessage.User.newBuilder()
+                .setUserId(existing.getSenderId())
+                .setUsername(StringUtils.defaultString(existing.getSenderName()))
+                .setAvatarUrl(StringUtils.defaultString(minioUrlResolver.resolve(existing.getSenderAvatarUrl())))
+                .build();
+        return new PersistResult(message.toBuilder().setMessageId(existing.getMessageId())
+                .setSender(originalSender).build(), false);
+    }
+
+    private String hash(byte[] bytes) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Override
@@ -51,6 +118,7 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
                 || message.getMessageType() != ChatMessage.MessageType.TEXT) {
             throw new ApplicationException("无效的 Hermes 出站消息");
         }
+        validateGroup(message, null);
         IMMessage existing = imMessageRepository.findById(stableMessageId);
         if (existing == null) {
             ChatMessage.MsgBody rebuilt = rebuildMessage(message, botId, stableMessageId);
@@ -105,14 +173,77 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
     private ChatMessage.MsgBody rebuildMessage(ChatMessage.MsgBody message,
                                                String authenticatedUserId,
                                                String messageId) {
-        ChatMessage.User sender = message.getSender().toBuilder()
-                .setUserId(authenticatedUserId)
-                .build();
+        ChatMessage.User sender;
+        if (messageId.startsWith("hermes-")) {
+            // Hermes 使用服务端保留机器人身份，不存在对应的普通用户记录。
+            sender = message.getSender().toBuilder().setUserId(authenticatedUserId).build();
+        } else {
+            ImUser user = users.selectById(authenticatedUserId);
+            if (user == null || Boolean.TRUE.equals(user.getIsDeleted())) {
+                throw new ApplicationException("发送人身份无效");
+            }
+            sender = ChatMessage.User.newBuilder().setUserId(authenticatedUserId)
+                    .setUsername(StringUtils.defaultString(user.getUsername()))
+                    .setAvatarUrl(StringUtils.defaultString(minioUrlResolver.resolve(user.getAvatarUrl())))
+                    .build();
+        }
 
         return message.toBuilder()
                 .setMessageId(messageId)
                 .setSender(sender)
                 .build();
+    }
+
+    private void validateSend(ChatMessage.MsgBody message, String userId) {
+        if (StringUtils.isBlank(userId)) {
+            throw new ApplicationException("发送人身份无效");
+        }
+        if (message.getIsGroup()) {
+            validateGroup(message, userId);
+            return;
+        }
+        if (!message.hasSingleChatInfo() || message.hasGroupChatInfo()) {
+            throw new ApplicationException("单聊会话信息无效");
+        }
+        ChatMessage.SingleChatInfo info = message.getSingleChatInfo();
+        if (StringUtils.isBlank(info.getChatId()) || !StringUtils.equals(userId, info.getUser1Id())
+                || StringUtils.isBlank(info.getUser2Id()) || StringUtils.equals(userId, info.getUser2Id())) {
+            throw new ApplicationException("单聊发送人或目标无效");
+        }
+        ImSingleChat chat = singleChats.selectOne(new LambdaQueryWrapper<ImSingleChat>()
+                .eq(ImSingleChat::getChatId, info.getChatId()).eq(ImSingleChat::getIsDeleted, false)
+                .last("limit 1"));
+        if (chat == null || !((StringUtils.equals(chat.getUser1Id(), userId)
+                && StringUtils.equals(chat.getUser2Id(), info.getUser2Id()))
+                || (StringUtils.equals(chat.getUser2Id(), userId)
+                && StringUtils.equals(chat.getUser1Id(), info.getUser2Id())))) {
+            throw new ApplicationException("单聊会话与目标不匹配");
+        }
+        if (friends.selectCount(new LambdaQueryWrapper<ImFriend>()
+                .eq(ImFriend::getUserId, userId).eq(ImFriend::getFriendId, info.getUser2Id())
+                .eq(ImFriend::getIsDeleted, false)) == 0) {
+            throw new ApplicationException("只能向好友发送消息");
+        }
+    }
+
+    /** Hermes 使用保留机器人身份，群映射仍须验证；普通发送另验证实际群成员。 */
+    private void validateGroup(ChatMessage.MsgBody message, String userId) {
+        if (!message.hasGroupChatInfo() || message.hasSingleChatInfo()
+                || StringUtils.isBlank(message.getGroupChatInfo().getChatId())
+                || StringUtils.isBlank(message.getGroupChatInfo().getGroupId())) {
+            throw new ApplicationException("群聊会话信息无效");
+        }
+        ChatMessage.GroupChatInfo info = message.getGroupChatInfo();
+        ImGroupChat group = groups.selectById(info.getGroupId());
+        if (group == null || Boolean.TRUE.equals(group.getIsDeleted())
+                || !StringUtils.equals(group.getChatId(), info.getChatId())) {
+            throw new ApplicationException("群聊会话与目标不匹配");
+        }
+        if (userId != null && groupMembers.selectCount(new LambdaQueryWrapper<ImGroupMember>()
+                .eq(ImGroupMember::getGroupId, group.getId()).eq(ImGroupMember::getUserId, userId)
+                .eq(ImGroupMember::getIsDeleted, false)) == 0) {
+            throw new ApplicationException("非群成员不能发送消息");
+        }
     }
 
     private Instant resolveClientTime(ChatMessage.MsgBody message) {

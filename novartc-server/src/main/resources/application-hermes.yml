@@ -97,9 +97,9 @@ im:
       passive-hourly-limit: 10
       direct-hourly-limit: 60
     search:
-      enabled: ${HERMES_SEARCH_ENABLED:false}
+      enabled: ${HERMES_SEARCH_ENABLED:true}
       endpoint: ${TAVILY_ENDPOINT:https://api.tavily.com/search}
-      api-key: ${TAVILY_API_KEY:}
+      api-key: ${TAVILY_API_KEY:tvly-4WaOgU-LSPqbW72IeYLYyUaomwe89G03YMe9Qr1WlYaIPt6bu}
       max-results: 5
       max-query-chars: 500
       max-content-chars: 2000

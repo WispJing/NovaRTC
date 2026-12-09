@@ -52,6 +52,8 @@ public class IMMessage {
     private Instant clientTime;
     @Field("chat_type")
     private Integer chatType;
+    @Field("request_fingerprint")
+    private String requestFingerprint;
     @Field("recalled")
     private Boolean recalled;
 }

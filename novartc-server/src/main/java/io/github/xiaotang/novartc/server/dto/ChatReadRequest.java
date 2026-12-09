@@ -11,4 +11,6 @@ import lombok.Data;
 @Data
 public class ChatReadRequest {
     private String chatId;
+    // 缺省时保留旧客户端“整个会话已读”的语义。
+    private String throughMessageId;
 }

@@ -52,7 +52,17 @@ public class ChatController {
      */
     @PostMapping("/read")
     public void markRead(@RequestBody ChatReadRequest request) {
-        chatService.markRead(request.getChatId());
+        chatService.markRead(request.getChatId(), request.getThroughMessageId());
+    }
+
+    /** 只标记到指定消息，独立路由避免旧服务端忽略边界而误标全部。 */
+    @PostMapping("/read/through")
+    public List<String> markReadThrough(@RequestBody ChatReadRequest request) {
+        if (request.getThroughMessageId() == null || request.getThroughMessageId().isBlank()) {
+            throw new io.github.xiaotang.novartc.common.exception.ApplicationException("已读边界不能为空");
+        }
+        chatService.markRead(request.getChatId(), request.getThroughMessageId());
+        return chatService.unreadMessageIds(request.getChatId());
     }
 
     /**

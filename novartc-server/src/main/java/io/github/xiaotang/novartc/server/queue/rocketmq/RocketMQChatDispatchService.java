@@ -5,6 +5,7 @@ import io.github.xiaotang.novartc.server.config.IMConfigProperties;
 import io.github.xiaotang.novartc.server.netty.LocalSessionDispatcher;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.github.xiaotang.novartc.server.queue.ChatDispatchService;
+import io.github.xiaotang.novartc.server.queue.common.ChatDeliveryGuard;
 import io.github.xiaotang.novartc.server.queue.common.InstanceIdProvider;
 import io.github.xiaotang.novartc.server.queue.common.RocketMQHeader;
 import io.github.xiaotang.novartc.server.queue.common.UserRouteService;
@@ -42,6 +43,7 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
     private final UserRouteService userRouteService;
     private final UserRelationCacheService userRelationCacheService;
     private final LocalSessionDispatcher localSessionDispatcher;
+    private final ChatDeliveryGuard chatDeliveryGuard;
     private final InstanceIdProvider instanceIdProvider;
     private final IMConfigProperties iMConfigProperties;
 
@@ -56,7 +58,9 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
         Set<String> remoteUserIds = new HashSet<>();
         for (String userId : targetUserIds) {
             if (localSessionDispatcher.isLocalChannel(userId)) {
-                localSessionDispatcher.sendToUser(userId, message);
+                if (chatDeliveryGuard.mayDeliver(message)) {
+                    localSessionDispatcher.sendToUser(userId, message);
+                }
             } else {
                 remoteUserIds.add(userId);
             }

@@ -3,6 +3,7 @@ package io.github.xiaotang.novartc.server.queue.local;
 import io.github.xiaotang.novartc.server.netty.LocalSessionDispatcher;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.github.xiaotang.novartc.server.queue.ChatDispatchService;
+import io.github.xiaotang.novartc.server.queue.common.ChatDeliveryGuard;
 import io.github.xiaotang.novartc.server.service.UserRelationCacheService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,6 +25,7 @@ import java.util.Set;
 public class LocalChatDispatchService implements ChatDispatchService {
     private static final Logger log = LoggerFactory.getLogger(LocalChatDispatchService.class);
     private final LocalSessionDispatcher localSessionDispatcher;
+    private final ChatDeliveryGuard chatDeliveryGuard;
     private final UserRelationCacheService userRelationCacheService;
 
     @Override
@@ -36,11 +38,15 @@ public class LocalChatDispatchService implements ChatDispatchService {
                 log.warn("群消息无接收成员 groupId={} messageId={}", groupId, message.getMessageId());
             }
             for (String userId : members) {
-                localSessionDispatcher.sendToUser(userId, message);
+                if (chatDeliveryGuard.mayDeliver(message)) {
+                    localSessionDispatcher.sendToUser(userId, message);
+                }
             }
         } else {
             String targetUserId = message.getSingleChatInfo().getUser2Id();
-            localSessionDispatcher.sendToUser(targetUserId, message);
+            if (chatDeliveryGuard.mayDeliver(message)) {
+                localSessionDispatcher.sendToUser(targetUserId, message);
+            }
         }
     }
 }
