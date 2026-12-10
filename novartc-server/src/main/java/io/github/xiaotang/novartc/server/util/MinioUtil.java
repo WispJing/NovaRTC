@@ -123,6 +123,24 @@ public class MinioUtil {
     }
 
     /**
+     * 以流的形式获取对象，可指定偏移与长度，用于支撑 HTTP Range 分片请求。
+     * 调用方负责关闭流。
+     */
+    public InputStream getObject(String bucketName, String objectName, long offset, long length) {
+        try {
+            return minioClient.getObject(
+                    GetObjectArgs.builder()
+                            .bucket(bucketName)
+                            .object(objectName)
+                            .offset(offset)
+                            .length(length)
+                            .build());
+        } catch (Exception e) {
+            throw wrap("下载对象失败", bucketName + "/" + objectName, e);
+        }
+    }
+
+    /**
      * 获取对象元数据。
      */
     public StatObjectResponse statObject(String bucketName, String objectName) {

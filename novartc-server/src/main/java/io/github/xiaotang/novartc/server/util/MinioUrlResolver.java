@@ -20,10 +20,19 @@ public class MinioUrlResolver {
 
     /**
      * 解析对象公共访问地址；兼容迁移期间遗留的完整 URL。
+     *
+     * <p>历史数据里存的是 MinIO 直链（如 {@code http://localhost:9002/novartc/...}），
+     * 这类地址在 Docker Desktop + WSL2 下只有宿主机回环可达。开启
+     * {@code minio.url-prefix} 指向后端代理前缀后，遗留直链同样会被重写成代理地址，
+     * 保证老图片在新部署下也能打开。非本桶的地址（如第三方头像）原样返回。
      */
-    public String resolve(String objectKey) {
-        if (StringUtils.isBlank(objectKey) || isAbsoluteUrl(objectKey)) {
-            return objectKey;
+    public String resolve(String value) {
+        if (StringUtils.isBlank(value)) {
+            return value;
+        }
+        String objectKey = resolveObjectKey(value);
+        if (StringUtils.isBlank(objectKey)) {
+            return value;
         }
         String baseUrl = StringUtils.defaultIfBlank(
                 minioProperties.getUrlPrefix(), minioProperties.getEndpoint());
@@ -39,7 +48,17 @@ public class MinioUrlResolver {
             return null;
         }
         if (!isAbsoluteUrl(value)) {
-            return StringUtils.removeStart(StringUtils.removeStart(value, "/"), minioProperties.getBucket() + "/");
+            // 兼容三种相对写法：纯对象 key、带桶名前缀、以及已经过代理前缀的地址
+            // （如 /api/file/object/novartc/image/... ）。最后一种必须能还原成
+            // 对象 key，否则 resolve 反复作用于同一地址会不断叠加前缀。
+            String normalized = StringUtils.removeStart(value, "/");
+            String bucketPrefix = minioProperties.getBucket() + "/";
+            String bucketSegment = "/" + bucketPrefix;
+            int bucketIndex = StringUtils.indexOf(normalized, bucketSegment);
+            if (bucketIndex >= 0) {
+                return StringUtils.substring(normalized, bucketIndex + bucketSegment.length());
+            }
+            return StringUtils.removeStart(normalized, bucketPrefix);
         }
         try {
             String path = URI.create(value).getPath();
