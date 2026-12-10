@@ -22,12 +22,17 @@ import io.github.xiaotang.novartc.server.service.MessagePersistenceService;
 import io.github.xiaotang.novartc.server.util.MinioUrlResolver;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
-import org.springframework.stereotype.Service;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * 消息持久化服务实现，负责写入消息存储并补全服务端生成字段。
@@ -35,6 +40,12 @@ import java.util.Map;
 @Service
 @RequiredArgsConstructor
 public class MessagePersistenceServiceImpl implements MessagePersistenceService {
+    // 与编辑器 JS 的 \s 一致，包括 BOM、不包括 NEL。
+    private static final String MENTION_SPACE = "\\s\\p{Z}\\uFEFF";
+    private static final Pattern MENTION_NAME_SPACE = Pattern.compile("[" + MENTION_SPACE + "]+");
+    private static final Pattern MENTION_END = Pattern.compile("[" + MENTION_SPACE + "\\p{P}\\p{S}]");
+    private static final String ALL_MENTION_TEXT = "@所有人";
+
     private final IMMessageRepository imMessageRepository;
     private final ChatSeqService chatSeqService;
     private final MessageIdUtil messageIdUtil;
@@ -44,6 +55,7 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
     private final ImGroupMemberMapper groupMembers;
     private final ImFriendMapper friends;
     private final ImUserMapper users;
+    private final JdbcTemplate jdbc;
 
     /**
      * 持久化消息并返回补全消息编号、发送人等信息后的消息体。
@@ -68,8 +80,9 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
         IMMessage existing = id == null ? null : imMessageRepository.findById(id);
         if (existing == null) {
             validateReferences(message, authenticatedUserId);
+            ChatMessage.MsgBody normalized = resolveMentions(message, authenticatedUserId);
             String messageId = String.valueOf(messageIdUtil.nextId());
-            ChatMessage.MsgBody persisted = rebuildMessage(message, authenticatedUserId, messageId);
+            ChatMessage.MsgBody persisted = rebuildMessage(normalized, authenticatedUserId, messageId);
             IMMessage entity = toEntity(persisted, chatSeqService.nextSeq(resolveChatId(message)), Instant.now());
             if (id != null) {
                 entity.setId(id);
@@ -92,6 +105,7 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
             return new PersistResult(message.toBuilder().setMessageId(existing.getMessageId())
                     .setSender(ChatMessage.User.newBuilder().setUserId(authenticatedUserId))
                     .setMessageType(ChatMessage.MessageType.RECALL)
+                    .clearMentionUserIds().clearMentionAll().clearMentionSpans()
                     .setRecallContent(ChatMessage.RecallContent.newBuilder()
                             .setRecallMessageId(existing.getMessageId()).setOperatorId(authenticatedUserId))
                     .build(), false);
@@ -103,7 +117,14 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
                 .setAvatarUrl(StringUtils.defaultString(minioUrlResolver.resolve(existing.getSenderAvatarUrl())))
                 .build();
         return new PersistResult(message.toBuilder().setMessageId(existing.getMessageId())
-                .setSender(originalSender).build(), false);
+                .setSender(originalSender)
+                // 重试回显首次保存的目标和片段，不重新解析用户名或展开 @所有人。
+                .clearMentionUserIds()
+                .addAllMentionUserIds(existing.getMentionUserIds() == null ? List.of() : existing.getMentionUserIds())
+                .setMentionAll(Boolean.TRUE.equals(existing.getMentionAll()))
+                .clearMentionSpans()
+                .addAllMentionSpans(message.getMentionSpansCount() == 0 ? List.of() : readMentionSpans(existing))
+                .build(), false);
     }
 
     private String hash(byte[] bytes) {
@@ -117,7 +138,7 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
     @Override
     public ChatMessage.MsgBody persistHermes(ChatMessage.MsgBody message, String botId, String stableMessageId) {
         if (!stableMessageId.matches("hermes-[a-f0-9]{64}") || !message.getIsGroup()
-                || message.getMessageType() != ChatMessage.MessageType.TEXT) {
+                || message.getMessageType() != ChatMessage.MessageType.TEXT || hasMentions(message)) {
             throw new ApplicationException("无效的 Hermes 出站消息");
         }
         validateGroup(message, null);
@@ -161,7 +182,19 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
         imMessage.setReplyMessageId(StringUtils.defaultIfBlank(message.getReplyMessageId(), null));
         imMessage.setForwardMessageId(StringUtils.defaultIfBlank(message.getForwardMessageId(), null));
         imMessage.setMessageText(extractMessageText(message));
-        imMessage.setContentJson(JacksonUtil.toJson(buildContentMap(message)));
+        Map<String, Object> content = buildContentMap(message);
+        if (hasMentions(message)) {
+            List<String> mentionUserIds = List.copyOf(message.getMentionUserIdsList());
+            imMessage.setMentionUserIds(mentionUserIds);
+            imMessage.setMentionAll(message.getMentionAll());
+            // 历史接口直接返回 contentJson；提及不属于转发的正文比较。
+            content.put("mentionUserIds", mentionUserIds);
+            content.put("mentionAll", message.getMentionAll());
+            if (message.getMentionSpansCount() > 0) {
+                content.put("mentionSpans", message.getMentionSpansList().stream().map(MentionSpanData::from).toList());
+            }
+        }
+        imMessage.setContentJson(JacksonUtil.toJson(content));
         imMessage.setServerTime(serverTime);
         imMessage.setClientTime(resolveClientTime(message));
         imMessage.setChatType(message.getIsGroup() ? 2 : 1);
@@ -202,6 +235,14 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
         if (StringUtils.isBlank(userId)) {
             throw new ApplicationException("发送人身份无效");
         }
+        if (hasMentions(message)) {
+            if (!message.getIsGroup()) {
+                throw new ApplicationException("仅群聊消息可以提及成员");
+            }
+            if (!message.getForwardMessageId().isEmpty()) {
+                throw new ApplicationException("转发消息不能提及成员");
+            }
+        }
         if (message.getIsGroup()) {
             validateGroup(message, userId);
             return;
@@ -227,6 +268,123 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
                 .eq(ImFriend::getUserId, userId).eq(ImFriend::getFriendId, info.getUser2Id())
                 .eq(ImFriend::getIsDeleted, false)) == 0) {
             throw new ApplicationException("只能向好友发送消息");
+        }
+    }
+
+    private boolean hasMentions(ChatMessage.MsgBody message) {
+        return message.getMentionAll() || message.getMentionUserIdsCount() > 0 || message.getMentionSpansCount() > 0;
+    }
+
+    /** WS 群消息在现有群行锁内完成校验和收件人快照。 */
+    private ChatMessage.MsgBody resolveMentions(ChatMessage.MsgBody message, String userId) {
+        if (!hasMentions(message)) {
+            return message;
+        }
+        String groupId = message.getGroupChatInfo().getGroupId();
+        Set<String> requested = new LinkedHashSet<>(message.getMentionUserIdsList());
+        if (requested.stream().anyMatch(id -> StringUtils.isBlank(id) || id.length() > 32)) {
+            throw new ApplicationException("提及的用户标识无效");
+        }
+        boolean mentionAll = message.getMentionAll();
+        if (mentionAll && jdbc.queryForList(
+                "SELECT member_role FROM im_group_member WHERE group_id=? AND user_id=? AND is_deleted=0",
+                String.class, groupId, userId).stream().noneMatch(role -> "OWNER".equals(role) || "ADMIN".equals(role))) {
+            throw new ApplicationException("仅群主或管理员可以提及所有人");
+        }
+
+        LambdaQueryWrapper<ImGroupMember> query = new LambdaQueryWrapper<ImGroupMember>()
+                .select(ImGroupMember::getUserId)
+                .eq(ImGroupMember::getGroupId, groupId)
+                .eq(ImGroupMember::getIsDeleted, false)
+                .in(!mentionAll, ImGroupMember::getUserId, requested);
+        Set<String> activeIds = new LinkedHashSet<>();
+        for (ImGroupMember member : groupMembers.selectList(query)) {
+            activeIds.add(member.getUserId());
+        }
+        if (!activeIds.containsAll(requested)) {
+            throw new ApplicationException("只能提及当前群聊的成员");
+        }
+        // 用客户端声明的目标集校验片段，而非 @所有人 扩展出来的成员快照。
+        List<ChatMessage.MentionSpan> spans = resolveMentionSpans(message, requested);
+        // @所有人只覆盖发送时的成员，后来加入的成员不会收到旧提及。
+        if (mentionAll) {
+            activeIds.remove(userId);
+        }
+        return message.toBuilder().clearMentionUserIds()
+                .addAllMentionUserIds(mentionAll ? activeIds : requested)
+                .clearMentionSpans().addAllMentionSpans(spans)
+                .build();
+    }
+
+    private List<ChatMessage.MentionSpan> resolveMentionSpans(ChatMessage.MsgBody message, Set<String> requested) {
+        List<ChatMessage.MentionSpan> spans = message.getMentionSpansList();
+        if (spans.isEmpty()) return List.of(); // 旧客户端只有目标列表。
+        String text = switch (message.getMessageType()) {
+            case TEXT -> message.hasTextContent() ? extractMessageText(message) : null;
+            case TEXT_AND_IMAGE -> message.hasTextAndImageContent() ? extractMessageText(message) : null;
+            default -> null;
+        };
+        if (text == null || spans.size() > text.length() / 2) {
+            throw new ApplicationException("提及片段无效");
+        }
+        int previousEnd = 0;
+        boolean hasAllSpan = false;
+        for (ChatMessage.MentionSpan span : spans) {
+            int start = span.getStart();
+            int length = span.getLength();
+            // String 与 JS 使用相同的 UTF-16 单元。先减后比，防止 start + length 溢出。
+            if (start < previousEnd || length < 2 || start > text.length() - length || text.charAt(start) != '@') {
+                throw new ApplicationException("提及片段无效");
+            }
+            int end = start + length;
+            if (end < text.length() && !MENTION_END.matcher(text).region(end, text.length()).lookingAt()) {
+                throw new ApplicationException("提及片段无效");
+            }
+            if (span.getAll()) {
+                if (!message.getMentionAll() || !span.getUserId().isEmpty()
+                        || length != ALL_MENTION_TEXT.length() || !text.startsWith(ALL_MENTION_TEXT, start)) {
+                    throw new ApplicationException("提及片段无效");
+                }
+                hasAllSpan = true;
+            } else if (!requested.contains(span.getUserId()) || !hasCompleteMentionLabel(text, start + 1, end)) {
+                throw new ApplicationException("提及片段无效");
+            }
+            previousEnd = end;
+        }
+        if (hasAllSpan != message.getMentionAll()) {
+            throw new ApplicationException("提及片段无效");
+        }
+        return spans.stream().map(span -> MentionSpanData.from(span).toProto()).toList();
+    }
+
+    private boolean hasCompleteMentionLabel(String text, int start, int end) {
+        // 昵称可含内部空格，编辑器会将空白归一为单个空格；不按当前昵称重写历史标签。
+        var spaces = MENTION_NAME_SPACE.matcher(text).region(start, end);
+        while (spaces.find()) {
+            if (spaces.start() == start || spaces.end() == end
+                    || spaces.end() - spaces.start() != 1 || text.charAt(spaces.start()) != ' ') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private List<ChatMessage.MentionSpan> readMentionSpans(IMMessage existing) {
+        if (StringUtils.isBlank(existing.getContentJson())) return List.of();
+        MentionSpanContent content = JacksonUtil.toObject(existing.getContentJson(), MentionSpanContent.class);
+        return content == null || content.mentionSpans() == null ? List.of()
+                : content.mentionSpans().stream().map(MentionSpanData::toProto).toList();
+    }
+
+    private record MentionSpanContent(List<MentionSpanData> mentionSpans) {}
+
+    private record MentionSpanData(int start, int length, String userId, boolean all) {
+        private static MentionSpanData from(ChatMessage.MentionSpan span) {
+            return new MentionSpanData(span.getStart(), span.getLength(), span.getUserId(), span.getAll());
+        }
+
+        private ChatMessage.MentionSpan toProto() {
+            return ChatMessage.MentionSpan.newBuilder().setStart(start).setLength(length).setUserId(userId).setAll(all).build();
         }
     }
 

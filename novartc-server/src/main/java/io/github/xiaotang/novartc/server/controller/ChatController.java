@@ -3,6 +3,7 @@ package io.github.xiaotang.novartc.server.controller;
 import io.github.xiaotang.novartc.server.dto.ChatHistoryPageVO;
 import io.github.xiaotang.novartc.server.dto.ChatHistoryRequest;
 import io.github.xiaotang.novartc.server.dto.ChatInfoVO;
+import io.github.xiaotang.novartc.server.dto.ChatMuteRequest;
 import io.github.xiaotang.novartc.server.dto.ChatReadRequest;
 import io.github.xiaotang.novartc.server.dto.ChatReadIdsRequest;
 import io.github.xiaotang.novartc.server.dto.ChatRecallRequest;
@@ -30,6 +31,12 @@ public class ChatController {
     @PostMapping("/list")
     public List<ChatInfoVO> chatList() {
         return chatService.chatList();
+    }
+
+    /** 设置当前用户在指定会话的免打扰状态。 */
+    @PostMapping("/mute")
+    public boolean setMuted(@RequestBody ChatMuteRequest request) {
+        return chatService.setMuted(request.chatId(), request.muted());
     }
 
     /**

@@ -5,6 +5,7 @@ import org.bson.Document;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -78,6 +79,27 @@ class IMMessageRepositoryImplTest {
                 Map.entry("chat-2", List.of("message-2"))
         );
         verify(mongoTemplate).find(any(Query.class), eq(IMMessage.class));
+    }
+
+    @Test
+    void mentionCandidatesAreRestrictedToOtherSendersNonRecalledGroupMessagesForTheUser() {
+        when(mongoTemplate.find(any(Query.class), eq(IMMessage.class)))
+                .thenReturn(List.of(message("group-chat", "message-1")));
+
+        assertThat(repository.findMentionMessageIdsByChatIds(List.of("group-chat"), "user-1"))
+                .containsExactly(Map.entry("group-chat", List.of("message-1")));
+        ArgumentCaptor<Query> captured = ArgumentCaptor.forClass(Query.class);
+        verify(mongoTemplate).find(captured.capture(), eq(IMMessage.class));
+        assertThat(captured.getValue().getQueryObject())
+                .containsEntry("mention_user_ids", "user-1")
+                .containsEntry("chat_id", new Document("$in", List.of("group-chat")))
+                .containsEntry("is_group", true)
+                .containsEntry("sender_id", new Document("$ne", "user-1"))
+                .containsEntry("recalled", new Document("$ne", true));
+        assertThat(captured.getValue().getFieldsObject())
+                .containsEntry("chat_id", 1)
+                .containsEntry("message_id", 1)
+                .containsEntry("_id", 0);
     }
 
     private IMMessage message(String chatId, String messageId) {

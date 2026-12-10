@@ -114,8 +114,24 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
             return Map.of();
         }
 
-        Query query = Query.query(Criteria.where("chat_id").in(chatIds).and("sender_id").ne(currentUserId));
-        query.fields().include("chat_id").include("message_id");
+        return findMessageIdsByChat(Criteria.where("chat_id").in(chatIds).and("sender_id").ne(currentUserId));
+    }
+
+    @Override
+    public Map<String, List<String>> findMentionMessageIdsByChatIds(List<String> groupChatIds, String currentUserId) {
+        if (groupChatIds.isEmpty()) {
+            return Map.of();
+        }
+        return findMessageIdsByChat(Criteria.where("mention_user_ids").is(currentUserId)
+                .and("chat_id").in(groupChatIds)
+                .and("is_group").is(true)
+                .and("sender_id").ne(currentUserId)
+                .and("recalled").ne(true));
+    }
+
+    private Map<String, List<String>> findMessageIdsByChat(Criteria criteria) {
+        Query query = Query.query(criteria);
+        query.fields().include("chat_id").include("message_id").exclude("_id");
         return find(query).stream()
                 .filter(message -> message.getChatId() != null && message.getMessageId() != null
                         && !message.getMessageId().isBlank())

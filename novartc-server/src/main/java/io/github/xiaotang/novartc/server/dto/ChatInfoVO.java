@@ -3,6 +3,7 @@ package io.github.xiaotang.novartc.server.dto;
 import lombok.Data;
 
 import java.time.Instant;
+import java.util.List;
 
 /**
  * Created on 2026/3/20 11:33
@@ -28,4 +29,6 @@ public class ChatInfoVO {
     private String lastMessageType;
     private Instant lastMessageTime;
     private Integer unreadCount;
+    private boolean muted;
+    private List<String> unreadMentionMessageIds = List.of();
 }

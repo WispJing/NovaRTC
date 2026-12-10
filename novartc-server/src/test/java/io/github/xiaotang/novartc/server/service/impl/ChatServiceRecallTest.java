@@ -85,7 +85,8 @@ class ChatServiceRecallTest {
                 imMessageRepository, imReadStatusRepository, userRouteService,
                 chatDispatchService, imFileMapper, minioUtil, minioProperties,
                 new MinioUrlResolver(minioProperties),
-                org.mockito.Mockito.mock(io.github.xiaotang.novartc.server.hermes.application.HermesService.class));
+                org.mockito.Mockito.mock(io.github.xiaotang.novartc.server.hermes.application.HermesService.class),
+                org.mockito.Mockito.mock(io.github.xiaotang.novartc.server.repository.mongodb.ChatNotificationPreferencesRepository.class));
     }
 
     @AfterEach

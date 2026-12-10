@@ -8,6 +8,7 @@ import org.springframework.data.mongodb.core.mapping.Field;
 import org.springframework.data.mongodb.core.mapping.MongoId;
 
 import java.time.Instant;
+import java.util.List;
 
 /**
  * @author Tang_J on 2025/3/2 1:34
@@ -60,6 +61,10 @@ public class IMMessage {
     private String replyMessageId;
     @Field("forward_message_id")
     private String forwardMessageId;
+    @Field("mention_user_ids")
+    private List<String> mentionUserIds;
+    @Field("mention_all")
+    private Boolean mentionAll;
     @Field("recalled")
     private Boolean recalled;
 }

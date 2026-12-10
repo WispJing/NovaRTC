@@ -18,6 +18,7 @@ import io.github.xiaotang.novartc.server.entity.mysql.ImGroupChat;
 import io.github.xiaotang.novartc.server.entity.mysql.ImGroupMember;
 import io.github.xiaotang.novartc.server.entity.mysql.ImSingleChat;
 import io.github.xiaotang.novartc.server.entity.mysql.ImUser;
+import io.github.xiaotang.novartc.server.repository.mongodb.ChatNotificationPreferencesRepository;
 import io.github.xiaotang.novartc.server.repository.mongodb.IMMessageRepository;
 import io.github.xiaotang.novartc.server.repository.mongodb.IMReadStatusRepository;
 import io.github.xiaotang.novartc.server.mapper.ImFileMapper;
@@ -74,6 +75,7 @@ public class ChatServiceImpl implements ChatService {
     private final MinioProperties minioProperties;
     private final MinioUrlResolver minioUrlResolver;
     private final HermesService hermesService;
+    private final ChatNotificationPreferencesRepository chatNotificationPreferencesRepository;
 
     /**
      * 查询当前用户的会话列表，并附带最后一条消息与未读数。
@@ -177,7 +179,12 @@ public class ChatServiceImpl implements ChatService {
             result.addAll(groupVos);
         }
 
+        if (!result.isEmpty()) {
+            Set<String> mutedChatIds = chatNotificationPreferencesRepository.findMutedChatIds(currentUserId);
+            result.forEach(chat -> chat.setMuted(mutedChatIds.contains(chat.getChatId())));
+        }
         fillChatSummaries(result, currentUserId);
+        fillUnreadMentions(result, currentUserId);
         return result.stream()
                 .sorted((left, right) -> {
                     if (left.getLastMessageTime() == null && right.getLastMessageTime() == null) {
@@ -192,6 +199,19 @@ public class ChatServiceImpl implements ChatService {
                     return right.getLastMessageTime().compareTo(left.getLastMessageTime());
                 })
                 .toList();
+    }
+
+    @Override
+    public boolean setMuted(String chatId, Boolean muted) {
+        if (StringUtils.isBlank(chatId)) {
+            throw new ApplicationException("会话标识不能为空");
+        }
+        if (muted == null) {
+            throw new ApplicationException("免打扰状态不能为空");
+        }
+        String currentUserId = UserContextHolder.getUserId();
+        ChatAccess access = validateChatAccess(chatId, currentUserId);
+        return chatNotificationPreferencesRepository.setMuted(currentUserId, access.chatId(), muted);
     }
 
     /**
@@ -214,7 +234,7 @@ public class ChatServiceImpl implements ChatService {
         }
 
         int pageSize = normalizeLimit(limit);
-        ImSingleChat singleChat = validateChatAccess(chatId, currentUserId);
+        ImSingleChat singleChat = validateChatAccess(chatId, currentUserId).singleChat();
         if (markAsRead) {
             markRead(chatId, null);
         }
@@ -444,7 +464,10 @@ public class ChatServiceImpl implements ChatService {
         return limit;
     }
 
-    private ImSingleChat validateChatAccess(String chatId, String currentUserId) {
+    private record ChatAccess(String chatId, ImSingleChat singleChat) {
+    }
+
+    private ChatAccess validateChatAccess(String chatId, String currentUserId) {
         ImSingleChat singleChat = imSingleChatService.getOne(
                 new LambdaQueryWrapper<ImSingleChat>()
                         .eq(ImSingleChat::getChatId, chatId)
@@ -455,7 +478,7 @@ public class ChatServiceImpl implements ChatService {
                         .last("limit 1")
         );
         if (singleChat != null) {
-            return singleChat;
+            return new ChatAccess(singleChat.getChatId(), singleChat);
         }
 
         ImGroupChat groupChat = imGroupChatService.getOne(
@@ -477,7 +500,7 @@ public class ChatServiceImpl implements ChatService {
         if (memberCount <= 0) {
             throw new ApplicationException("无权访问该会话");
         }
-        return null;
+        return new ChatAccess(groupChat.getChatId(), null);
     }
 
     private ChatHistoryVO toHistoryVO(IMMessage message,
@@ -554,6 +577,28 @@ public class ChatServiceImpl implements ChatService {
                 applyLastMessage(chat, latest);
             }
             chat.setUnreadCount(unreadCounts.getOrDefault(chat.getChatId(), 0));
+        }
+    }
+
+    private void fillUnreadMentions(List<ChatInfoVO> chats, String currentUserId) {
+        List<ChatInfoVO> groupChats = chats.stream()
+                .filter(chat -> "group".equals(chat.getChatType()) && StringUtils.isNotBlank(chat.getChatId()))
+                .toList();
+        if (groupChats.isEmpty()) {
+            return;
+        }
+        Map<String, List<String>> candidates = imMessageRepository.findMentionMessageIdsByChatIds(
+                groupChats.stream().map(ChatInfoVO::getChatId).toList(), currentUserId);
+        List<String> mentionIds = candidates.values().stream().flatMap(List::stream).toList();
+        Set<String> readIds = new java.util.HashSet<>();
+        for (int start = 0; start < mentionIds.size(); start += READ_BATCH_SIZE) {
+            readIds.addAll(imReadStatusRepository.findReadMessageIds(currentUserId,
+                    mentionIds.subList(start, Math.min(start + READ_BATCH_SIZE, mentionIds.size()))));
+        }
+        for (ChatInfoVO groupChat : groupChats) {
+            groupChat.setUnreadMentionMessageIds(candidates.getOrDefault(groupChat.getChatId(), List.of()).stream()
+                    .filter(messageId -> !readIds.contains(messageId))
+                    .toList());
         }
     }
 

@@ -1,6 +1,7 @@
 package io.github.xiaotang.novartc.server.netty;
 
 import io.github.xiaotang.novartc.common.enums.ExceptionEnum;
+import io.github.xiaotang.novartc.common.exception.ApplicationException;
 import io.github.xiaotang.novartc.server.admin.service.RiskControlService;
 import io.github.xiaotang.novartc.server.config.ChatMsgLog;
 import io.github.xiaotang.novartc.server.hermes.application.HermesService;
@@ -112,6 +113,8 @@ public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgB
             // 将服务端生成的雪花 ID 回传当前连接，前端据此替换发送中的临时消息。
             ctx.writeAndFlush(persistedMessage);
             chatDispatchService.dispatch(persistedMessage);
+        } catch (ApplicationException e) {
+            WebSocketMsgHandler.sendSystemMessage(ctx, e.getMessage());
         } catch (Exception e) {
             ChatMsgLog.msgLog.error("消息处理异常: userId={}", userId, e);
             WebSocketMsgHandler.sendSystemMessage(ctx, "消息处理失败，请稍后重试");

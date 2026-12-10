@@ -14,13 +14,16 @@ public interface ChatService {
      */
     List<ChatInfoVO> chatList();
 
+    /** 更新当前账号的会话免打扰状态并返回保存后的值。 */
+    boolean setMuted(String chatId, Boolean muted);
+
     /**
      * 分页查询指定会话的历史消息。
      */
     ChatHistoryPageVO history(String chatId, Long beforeChatSeq, Integer limit);
 
     /**
-     * 分页查询历史消息，不修改已读状态。
+     * 分页查询指定会话的历史消息快照，不修改已读状态。
      */
     ChatHistoryPageVO historySnapshot(String chatId, Long beforeChatSeq, Integer limit);
 

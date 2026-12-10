@@ -1,6 +1,8 @@
 package io.github.xiaotang.novartc.server.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import io.github.xiaotang.novartc.common.exception.ApplicationException;
+import io.github.xiaotang.novartc.server.repository.mongodb.ChatNotificationPreferencesRepository;
 import io.github.xiaotang.novartc.server.config.MinioProperties;
 import io.github.xiaotang.novartc.server.config.UserContextHolder;
 import io.github.xiaotang.novartc.server.dto.ChatInfoVO;
@@ -31,16 +33,20 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -68,6 +74,8 @@ class ChatServiceListQueryTest {
     private MinioUtil minioUtil;
     @Mock
     private MinioUrlResolver minioUrlResolver;
+    @Mock
+    private ChatNotificationPreferencesRepository chatNotificationPreferencesRepository;
 
     private ChatServiceImpl chatService;
 
@@ -78,7 +86,8 @@ class ChatServiceListQueryTest {
                 imUserService, imSingleChatService, imGroupChatService, imGroupMemberService,
                 imMessageRepository, imReadStatusRepository, userRouteService, chatDispatchService,
                 imFileMapper, minioUtil, new MinioProperties(), minioUrlResolver,
-                org.mockito.Mockito.mock(io.github.xiaotang.novartc.server.hermes.application.HermesService.class)
+                org.mockito.Mockito.mock(io.github.xiaotang.novartc.server.hermes.application.HermesService.class),
+                chatNotificationPreferencesRepository
         );
     }
 
@@ -119,13 +128,22 @@ class ChatServiceListQueryTest {
         when(userRouteService.getUserInstances(anyString())).thenReturn(Set.of());
         when(imMessageRepository.findLatestByChatIds(anyList()))
                 .thenReturn(Map.of("chat-single", singleLatest, "chat-group", groupLatest));
-        when(imMessageRepository.findOtherUserMessageIdsByChatIds(anyList(), anyString()))
-                .thenReturn(Map.of(
-                        "chat-single", List.of("single-read", "single-unread"),
-                        "chat-group", List.of("group-read", "group-unread-1", "group-unread-2")
-                ));
+        Map<String, List<String>> messageIds = Map.of(
+                "chat-single", List.of("single-read", "single-unread"),
+                "chat-group", List.of("group-read", "group-unread-1", "group-unread-2")
+        );
+        doAnswer(invocation -> {
+            Consumer<List<String>> consumer = invocation.getArgument(4);
+            consumer.accept(messageIds.get(invocation.getArgument(0)));
+            return null;
+        }).when(imMessageRepository).forEachOtherUserMessageIdBatch(anyString(), eq("user-1"),
+                eq(null), anyInt(), any());
+        when(imMessageRepository.findMentionMessageIdsByChatIds(List.of("chat-group"), "user-1"))
+                .thenReturn(Map.of("chat-group", List.of("group-read", "group-unread-1")));
         when(imReadStatusRepository.findReadMessageIds(eq("user-1"), anyList()))
                 .thenReturn(Set.of("single-read", "group-read"));
+        when(chatNotificationPreferencesRepository.findMutedChatIds("user-1"))
+                .thenReturn(Set.of("chat-group"));
 
         List<ChatInfoVO> result = chatService.chatList();
 
@@ -134,17 +152,47 @@ class ChatServiceListQueryTest {
         assertThat(result.get(0).getLastMessage()).isEqualTo("[图片]");
         assertThat(result.get(0).getLastMessageTime()).isEqualTo(groupLatest.getClientTime());
         assertThat(result.get(0).getUnreadCount()).isEqualTo(2);
+        assertThat(result.get(0).isMuted()).isTrue();
+        assertThat(result.get(0).getUnreadMentionMessageIds()).containsExactly("group-unread-1");
         assertThat(result.get(1).getLastMessage()).isEqualTo("你好");
         assertThat(result.get(1).getUnreadCount()).isEqualTo(1);
+        assertThat(result.get(1).isMuted()).isFalse();
+        assertThat(result.get(1).getUnreadMentionMessageIds()).isEmpty();
 
         verify(imMessageRepository).findLatestByChatIds(argThat(chatIds ->
                 chatIds.size() == 2 && chatIds.containsAll(List.of("chat-single", "chat-group"))));
-        verify(imMessageRepository).findOtherUserMessageIdsByChatIds(argThat(chatIds ->
-                chatIds.size() == 2 && chatIds.containsAll(List.of("chat-single", "chat-group"))), eq("user-1"));
-        verify(imReadStatusRepository).findReadMessageIds(
-                eq("user-1"), argThat(messageIds -> messageIds.size() == 5 && messageIds.containsAll(List.of(
-                        "single-read", "single-unread", "group-read", "group-unread-1", "group-unread-2"))));
+        verify(chatNotificationPreferencesRepository).findMutedChatIds("user-1");
+        verify(imMessageRepository).findMentionMessageIdsByChatIds(List.of("chat-group"), "user-1");
+        verify(imReadStatusRepository).findReadMessageIds("user-1", List.of("group-read", "group-unread-1"));
         verify(imMessageRepository, never()).findHistory(anyString(), any(), anyInt());
+    }
+
+    @Test
+    void muteUsesAuthenticatedUserAndCanonicalSingleChatId() {
+        ImSingleChat singleChat = new ImSingleChat();
+        singleChat.setChatId("canonical-chat-id");
+        when(imSingleChatService.getOne(any(LambdaQueryWrapper.class))).thenReturn(singleChat);
+        when(chatNotificationPreferencesRepository.setMuted("user-1", "canonical-chat-id", true)).thenReturn(true);
+
+        assertThat(chatService.setMuted("CANONICAL-CHAT-ID", true)).isTrue();
+        verify(chatNotificationPreferencesRepository).setMuted("user-1", "canonical-chat-id", true);
+        verifyNoInteractions(imGroupChatService, imGroupMemberService);
+    }
+
+    @Test
+    void muteRejectsNonMembersAndMissingFieldsBeforeWritingPreferences() {
+        ImGroupChat groupChat = new ImGroupChat();
+        groupChat.setId("group-1");
+        groupChat.setChatId("chat-group");
+        when(imGroupChatService.getOne(any(LambdaQueryWrapper.class))).thenReturn(groupChat);
+
+        assertThatThrownBy(() -> chatService.setMuted("chat-group", true))
+                .isInstanceOf(ApplicationException.class).hasMessage("无权访问该会话");
+        assertThatThrownBy(() -> chatService.setMuted("chat-group", null))
+                .isInstanceOf(ApplicationException.class).hasMessage("免打扰状态不能为空");
+        assertThatThrownBy(() -> chatService.setMuted(" ", false))
+                .isInstanceOf(ApplicationException.class).hasMessage("会话标识不能为空");
+        verifyNoInteractions(chatNotificationPreferencesRepository);
     }
 
     private IMMessage message(String chatId, String text, String type, Instant serverTime) {

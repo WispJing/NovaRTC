@@ -24,6 +24,9 @@ public interface IMMessageRepository extends BaseMongoDao<IMMessage> {
 
     Map<String, List<String>> findOtherUserMessageIdsByChatIds(List<String> chatIds, String currentUserId);
 
+    /** 批量查询未撤回、由他人发送且提及当前用户的群消息 ID。 */
+    Map<String, List<String>> findMentionMessageIdsByChatIds(List<String> groupChatIds, String currentUserId);
+
     List<IMMessage> findByChatIdAndMessageIds(String chatId, List<String> messageIds);
 
     IMMessage findByMessageId(String messageId);
