@@ -1,6 +1,7 @@
 package io.github.xiaotang.novartc.server.util;
 
 import io.github.xiaotang.novartc.server.config.MinioProperties;
+import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
@@ -11,33 +12,21 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 将数据库中的 MinIO 对象 key 转换为当前环境的公共访问地址。
+ * 将本应用的 MinIO 对象统一转换为根相对代理路径，访问主机由前端决定。
  */
 @Component
 @RequiredArgsConstructor
 public class MinioUrlResolver {
+    private static final String OBJECT_PATH = "/api/file/object/";
     private final MinioProperties minioProperties;
 
-    /**
-     * 解析对象公共访问地址；兼容迁移期间遗留的完整 URL。
-     *
-     * <p>历史数据里存的是 MinIO 直链（如 {@code http://localhost:9002/novartc/...}），
-     * 这类地址在 Docker Desktop + WSL2 下只有宿主机回环可达。开启
-     * {@code minio.url-prefix} 指向后端代理前缀后，遗留直链同样会被重写成代理地址，
-     * 保证老图片在新部署下也能打开。非本桶的地址（如第三方头像）原样返回。
-     */
+    /** 兼容旧代理地址和 MinIO 直链；非本桶的绝对地址原样返回。 */
     public String resolve(String value) {
-        if (StringUtils.isBlank(value)) {
-            return value;
-        }
         String objectKey = resolveObjectKey(value);
         if (StringUtils.isBlank(objectKey)) {
             return value;
         }
-        String baseUrl = StringUtils.defaultIfBlank(
-                minioProperties.getUrlPrefix(), minioProperties.getEndpoint());
-        return StringUtils.removeEnd(baseUrl, "/") + "/"
-                + minioProperties.getBucket() + "/" + StringUtils.removeStart(objectKey, "/");
+        return OBJECT_PATH + minioProperties.getBucket() + "/" + StringUtils.removeStart(objectKey, "/");
     }
 
     /**
@@ -47,30 +36,26 @@ public class MinioUrlResolver {
         if (StringUtils.isBlank(value)) {
             return null;
         }
-        if (!isAbsoluteUrl(value)) {
-            // 兼容三种相对写法：纯对象 key、带桶名前缀、以及已经过代理前缀的地址
-            // （如 /api/file/object/novartc/image/... ）。最后一种必须能还原成
-            // 对象 key，否则 resolve 反复作用于同一地址会不断叠加前缀。
-            String normalized = StringUtils.removeStart(value, "/");
-            String bucketPrefix = minioProperties.getBucket() + "/";
-            String bucketSegment = "/" + bucketPrefix;
-            int bucketIndex = StringUtils.indexOf(normalized, bucketSegment);
-            if (bucketIndex >= 0) {
-                return StringUtils.substring(normalized, bucketIndex + bucketSegment.length());
-            }
-            return StringUtils.removeStart(normalized, bucketPrefix);
-        }
-        try {
-            String path = URI.create(value).getPath();
-            String bucketPath = "/" + minioProperties.getBucket() + "/";
-            int bucketIndex = StringUtils.indexOf(path, bucketPath);
-            if (bucketIndex < 0) {
+        boolean absolute = isAbsoluteUrl(value) || value.startsWith("//");
+        String path = value;
+        if (absolute) {
+            try {
+                path = URI.create(value).getPath();
+            } catch (IllegalArgumentException e) {
                 return null;
             }
-            return StringUtils.substring(path, bucketIndex + bucketPath.length());
-        } catch (IllegalArgumentException e) {
-            return null;
+        } else if (!path.startsWith("/")) {
+            path = "/" + path;
         }
+
+        // 桶名只在直链或代理路径开头有特殊含义，不能截断 key 或第三方 URL 中的同名目录。
+        boolean proxy = path.startsWith(OBJECT_PATH);
+        String normalized = proxy ? path.substring(OBJECT_PATH.length()) : StringUtils.removeStart(path, "/");
+        String bucketPrefix = minioProperties.getBucket() + "/";
+        if (normalized.startsWith(bucketPrefix)) {
+            return normalized.substring(bucketPrefix.length());
+        }
+        return absolute || proxy ? null : normalized;
     }
 
     /** 消息持久化只接受本应用桶内资源，数据库中只保存对象 key。 */
@@ -103,6 +88,29 @@ public class MinioUrlResolver {
             }
         }
         return resolved;
+    }
+
+    /** 兼容旧客户端发送的完整地址，回执和分发使用同一份根相对路径。 */
+    public ChatMessage.MsgBody resolveMessageAttachments(ChatMessage.MsgBody message) {
+        if (message.hasTextContent()) {
+            return message;
+        }
+        ChatMessage.MsgBody.Builder out = message.toBuilder();
+        switch (message.getContentCase()) {
+            case IMAGE_CONTENT -> out.getImageContentBuilder().setImageUrl(resolve(message.getImageContent().getImageUrl()));
+            case TEXT_AND_IMAGE_CONTENT -> {
+                ChatMessage.TextAndImageContent content = message.getTextAndImageContent();
+                if (content.hasImageContent()) {
+                    out.getTextAndImageContentBuilder().getImageContentBuilder()
+                            .setImageUrl(resolve(content.getImageContent().getImageUrl()));
+                }
+            }
+            case FILE_CONTENT -> out.getFileContentBuilder().setFileUrl(resolve(message.getFileContent().getFileUrl()));
+            case VIDEO_CONTENT -> out.getVideoContentBuilder().setVideoUrl(resolve(message.getVideoContent().getVideoUrl()));
+            case AUDIO_CONTENT -> out.getAudioContentBuilder().setAudioUrl(resolve(message.getAudioContent().getAudioUrl()));
+            default -> { return message; }
+        }
+        return out.build();
     }
 
     private boolean isAbsoluteUrl(String value) {

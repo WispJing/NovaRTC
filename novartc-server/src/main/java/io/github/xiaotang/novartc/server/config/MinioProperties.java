@@ -30,8 +30,9 @@ public class MinioProperties {
      */
     private String bucket = "novartc";
     /**
-     * 对外访问地址前缀，为空时使用 endpoint
+     * @deprecated 仅兼容旧配置，文件访问地址由客户端决定，不再使用此前缀。
      */
+    @Deprecated
     private String urlPrefix;
     /**
      * 单文件大小上限（MB）

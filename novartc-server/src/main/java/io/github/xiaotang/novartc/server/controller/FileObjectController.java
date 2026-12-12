@@ -28,8 +28,8 @@ import java.nio.charset.StandardCharsets;
  * 127.0.0.1 可达，内网 IP 访问会被丢弃。图片/视频由浏览器直接加载 MinIO 直链，
  * 因此内网其他机器无法取图。这里改由后端 7000 端口代理，前端无需直连 MinIO。
  *
- * <p>路径形如 {@code /api/file/object/{bucket}/{objectKey}}，与
- * {@code minio.url-prefix} 配置拼接出的地址一致。桶本身已开启公共读
+ * <p>前端按根相对路径 {@code /api/file/object/{bucket}/{objectKey}} 访问。
+ * 桶本身已开启公共读
  * （见 MinioFileStorageServiceImpl#initBucket），故该接口同样免登录。
  */
 @RequiredArgsConstructor

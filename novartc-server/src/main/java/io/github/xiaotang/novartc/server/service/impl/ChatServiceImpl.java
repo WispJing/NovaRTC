@@ -530,8 +530,7 @@ public class ChatServiceImpl implements ChatService {
             vo.setMessageText(message.getMessageText());
             if (StringUtils.isNotBlank(message.getContentJson())) {
                 Object content = JacksonUtil.toObject(message.getContentJson(), Object.class);
-                // 消息附件的图片/文件地址持久化存对象 key，需统一重写为
-                // 当前环境可访问的代理地址（minio.url-prefix），否则内网端拿到旧路径加载失败
+                // 对象 key 和历史完整地址统一转成根相对代理路径。
                 vo.setContent(minioUrlResolver.resolveMessageContent(content));
             }
         }
