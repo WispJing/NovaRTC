@@ -30,12 +30,15 @@ import io.github.xiaotang.novartc.server.service.IImGroupChatService;
 import io.github.xiaotang.novartc.server.service.IImGroupMemberService;
 import io.github.xiaotang.novartc.server.service.IImSingleChatService;
 import io.github.xiaotang.novartc.server.service.IImUserService;
+import io.github.xiaotang.novartc.server.service.RealtimeEventService;
 import io.github.xiaotang.novartc.server.util.MinioUtil;
 import io.github.xiaotang.novartc.server.util.MinioUrlResolver;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -76,6 +79,12 @@ public class ChatServiceImpl implements ChatService {
     private final MinioUrlResolver minioUrlResolver;
     private final HermesService hermesService;
     private final ChatNotificationPreferencesRepository chatNotificationPreferencesRepository;
+    private RealtimeEventService realtimeEvents;
+
+    @Autowired
+    void setRealtimeEvents(@Lazy RealtimeEventService realtimeEvents) {
+        this.realtimeEvents = realtimeEvents;
+    }
 
     /**
      * 查询当前用户的会话列表，并附带最后一条消息与未读数。
@@ -131,15 +140,10 @@ public class ChatServiceImpl implements ChatService {
 
         List<ChatInfoVO> result = new ArrayList<>(singleVos);
 
-        List<ImGroupMember> members = imGroupMemberService.list(
-                new LambdaQueryWrapper<ImGroupMember>()
-                        .eq(ImGroupMember::getUserId, currentUserId)
-                        .eq(ImGroupMember::getIsDeleted, false)
-        );
-
-        List<String> groupIds = members.stream()
-                .map(ImGroupMember::getGroupId)
-                .toList();
+        // 首次连接和重连一次性补齐本人发言权限，不需要逐群请求完整成员列表。
+        var speaking = imGroupMemberService.speakingStates(currentUserId).stream()
+                .collect(Collectors.toMap(state -> state.groupId(), Function.identity()));
+        Set<String> groupIds = speaking.keySet();
 
         if (!groupIds.isEmpty()) {
             List<ImGroupMember> groupMembers = imGroupMemberService.list(
@@ -167,6 +171,12 @@ public class ChatServiceImpl implements ChatService {
                 vo.setGroupId(group.getId());
                 vo.setGroupNum(group.getGroupNum());
                 vo.setTitle(group.getGroupName());
+                var state = speaking.get(group.getId());
+                vo.setRole(state.role());
+                vo.setMuteAll(state.muteAll());
+                if (state.muteUntil() != null) {
+                    vo.setMuteUntil(state.muteUntil().toInstant(java.time.ZoneOffset.UTC).toString());
+                }
                 List<ImGroupMember> groupMemberList = membersByGroupId.getOrDefault(group.getId(), List.of());
                 vo.setMemberCount(groupMemberList.size());
                 vo.setOnlineCount((int) groupMemberList.stream()
@@ -211,7 +221,10 @@ public class ChatServiceImpl implements ChatService {
         }
         String currentUserId = UserContextHolder.getUserId();
         ChatAccess access = validateChatAccess(chatId, currentUserId);
-        return chatNotificationPreferencesRepository.setMuted(currentUserId, access.chatId(), muted);
+        boolean saved = chatNotificationPreferencesRepository.setMuted(currentUserId, access.chatId(), muted);
+        realtimeEvents.afterCommit(() -> realtimeEvents.send(currentUserId, "preference",
+                Map.of("chatId", access.chatId(), "muted", saved)));
+        return saved;
     }
 
     /**
@@ -234,9 +247,10 @@ public class ChatServiceImpl implements ChatService {
         }
 
         int pageSize = normalizeLimit(limit);
-        ImSingleChat singleChat = validateChatAccess(chatId, currentUserId).singleChat();
+        ChatAccess access = validateChatAccess(chatId, currentUserId);
+        ImSingleChat singleChat = access.singleChat();
         if (markAsRead) {
-            markRead(chatId, null);
+            markReadBatches(chatId, access, currentUserId, null);
         }
 
         List<IMMessage> messages = imMessageRepository.findHistory(chatId, beforeChatSeq, pageSize + 1);
@@ -274,7 +288,7 @@ public class ChatServiceImpl implements ChatService {
         if (StringUtils.isBlank(chatId)) {
             throw new ApplicationException("会话标识不能为空");
         }
-        validateChatAccess(chatId, currentUserId);
+        ChatAccess access = validateChatAccess(chatId, currentUserId);
         Long throughSeq = null;
         if (throughMessageId != null) {
             IMMessage boundary = imMessageRepository.findByMessageId(throughMessageId);
@@ -283,8 +297,25 @@ public class ChatServiceImpl implements ChatService {
             }
             throughSeq = boundary.getChatSeq();
         }
-        imMessageRepository.forEachOtherUserMessageIdBatch(chatId, currentUserId, throughSeq, READ_BATCH_SIZE,
-                batch -> imReadStatusRepository.upsertReadStatuses(currentUserId, batch));
+        markReadBatches(chatId, access, currentUserId, throughSeq);
+    }
+
+    private void markReadBatches(String chatId, ChatAccess access, String userId, Long throughSeq) {
+        imMessageRepository.forEachOtherUserMessageIdBatch(chatId, userId, throughSeq, READ_BATCH_SIZE,
+                batch -> recordRead(access, userId, batch));
+    }
+
+    private void recordRead(ChatAccess access, String userId, List<String> messageIds) {
+        List<String> inserted = imReadStatusRepository.upsertReadStatuses(userId, messageIds);
+        if (inserted.isEmpty()) return;
+        var payload = Map.of("chatId", access.chatId(), "messageIds", inserted);
+        realtimeEvents.afterCommit(() -> {
+            // 本人所有终端同步角标；群内其他成员不接收读者信息。
+            realtimeEvents.send(userId, "selfRead", payload);
+            if (access.singleChat() != null) {
+                realtimeEvents.send(resolvePeerUserId(access.singleChat(), userId), "read", payload);
+            }
+        });
     }
 
     @Override
@@ -294,7 +325,7 @@ public class ChatServiceImpl implements ChatService {
                 || messageIds.size() > 100 || messageIds.stream().anyMatch(StringUtils::isBlank)) {
             throw new ApplicationException("会话或消息标识无效（每批最多100条）");
         }
-        validateChatAccess(chatId, userId);
+        ChatAccess access = validateChatAccess(chatId, userId);
         List<String> ids = new ArrayList<>(new LinkedHashSet<>(messageIds));
         List<IMMessage> messages = imMessageRepository.findByChatIdAndMessageIds(chatId, ids);
         Set<String> found = messages.stream().map(IMMessage::getMessageId).collect(Collectors.toSet());
@@ -302,8 +333,8 @@ public class ChatServiceImpl implements ChatService {
         List<String> otherIds = messages.stream()
                 .filter(message -> !StringUtils.equals(userId, message.getSenderId()))
                 .map(IMMessage::getMessageId).distinct().toList();
-        if (!otherIds.isEmpty()) imReadStatusRepository.upsertReadStatuses(userId, otherIds);
-        // 并发请求下不能通过先查后写计算新增数；只返回已确认的消息标识。
+        if (!otherIds.isEmpty()) recordRead(access, userId, otherIds);
+        // HTTP 响应仍返回全部已确认的标识，只有回执事件要求增量。
         return otherIds;
     }
 

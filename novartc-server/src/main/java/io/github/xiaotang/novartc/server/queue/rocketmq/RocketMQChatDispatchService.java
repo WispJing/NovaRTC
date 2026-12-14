@@ -49,6 +49,18 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
 
     @Override
     public void dispatch(ChatMessage.MsgBody message) {
+        // 同一账号可在本机和远端同时在线。瞬时状态只投在线实例，离线靠重连快照恢复，
+        // 不为每个离线群成员向全体实例发送 fallback 广播。
+        if (message.getMessageType() == ChatMessage.MessageType.SYSTEM && message.getMessageId().startsWith("realtime:v1:")) {
+            String userId = message.getSingleChatInfo().getUser2Id();
+            localSessionDispatcher.sendToUser(userId, message);
+            for (String instance : userRouteService.getUserInstances(userId)) {
+                if (!instance.equals(instanceIdProvider.getInstanceId())) {
+                    sendToInstance(instance, message, Set.of(userId));
+                }
+            }
+            return;
+        }
         Set<String> targetUserIds = resolveTargetUserIds(message);
         if (targetUserIds.isEmpty()) {
             return;

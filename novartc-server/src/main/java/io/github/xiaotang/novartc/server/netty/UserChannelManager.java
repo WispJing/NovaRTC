@@ -4,9 +4,10 @@ import io.github.xiaotang.novartc.server.config.ChatAccessLog;
 import io.github.xiaotang.novartc.server.config.IMConfigProperties;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.github.xiaotang.novartc.server.queue.PresenceDispatchService;
-import io.github.xiaotang.novartc.server.service.PresenceAudienceResolver;
 import io.github.xiaotang.novartc.server.queue.common.InstanceIdProvider;
 import io.github.xiaotang.novartc.server.queue.common.UserRouteService;
+import io.github.xiaotang.novartc.server.service.GroupPresenceService;
+import io.github.xiaotang.novartc.server.service.PresenceAudienceResolver;
 import io.netty.channel.Channel;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -27,6 +28,7 @@ public class UserChannelManager {
     private final PresenceDispatchService presenceDispatchService;
     private final LocalSessionDispatcher localSessionDispatcher;
     private final PresenceAudienceResolver presenceAudienceResolver;
+    private final GroupPresenceService groupPresenceService;
     /**
      * 在线状态分发异步线程池，避免受众解析与 MQ 同步发送阻塞 Netty IO 线程
      */
@@ -131,10 +133,10 @@ public class UserChannelManager {
                         .setMessage(message == null ? "" : message)
                         .build())
                 .build();
-        Set<String> audienceUserIds = presenceAudienceResolver.resolveAudienceUserIds(userId);
-        if (audienceUserIds.isEmpty()) {
-            return;
+        PresenceAudienceResolver.Audience audience = presenceAudienceResolver.resolve(userId);
+        if (!audience.userIds().isEmpty()) {
+            presenceDispatchService.dispatch(presenceMessage, audience.userIds());
         }
-        presenceDispatchService.dispatch(presenceMessage, audienceUserIds);
+        groupPresenceService.broadcast(audience.groupMembers());
     }
 }

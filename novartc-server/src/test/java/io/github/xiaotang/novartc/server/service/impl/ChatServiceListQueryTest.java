@@ -89,6 +89,7 @@ class ChatServiceListQueryTest {
                 org.mockito.Mockito.mock(io.github.xiaotang.novartc.server.hermes.application.HermesService.class),
                 chatNotificationPreferencesRepository
         );
+        chatService.setRealtimeEvents(org.mockito.Mockito.mock(io.github.xiaotang.novartc.server.service.RealtimeEventService.class));
     }
 
     @AfterEach
@@ -122,8 +123,9 @@ class ChatServiceListQueryTest {
 
         when(imSingleChatService.list(any(LambdaQueryWrapper.class))).thenReturn(List.of(singleChat));
         when(imUserService.list(any(LambdaQueryWrapper.class))).thenReturn(List.of(peer));
-        when(imGroupMemberService.list(any(LambdaQueryWrapper.class)))
-                .thenReturn(List.of(membership), List.of(membership));
+        when(imGroupMemberService.speakingStates("user-1")).thenReturn(List.of(
+                new io.github.xiaotang.novartc.server.mapper.ImGroupMemberMapper.SpeakingState("group-1", "MEMBER", false, null)));
+        when(imGroupMemberService.list(any(LambdaQueryWrapper.class))).thenReturn(List.of(membership));
         when(imGroupChatService.list(any(LambdaQueryWrapper.class))).thenReturn(List.of(groupChat));
         when(userRouteService.getUserInstances(anyString())).thenReturn(Set.of());
         when(imMessageRepository.findLatestByChatIds(anyList()))

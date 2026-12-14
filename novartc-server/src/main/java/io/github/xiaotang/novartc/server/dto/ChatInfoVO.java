@@ -21,6 +21,9 @@ public class ChatInfoVO {
     private String targetUserNum;
     private String groupId;
     private String groupNum;
+    private String role;
+    private Boolean muteAll;
+    private String muteUntil;
     private String avatarUrl;
     private Boolean online;
     private Integer memberCount;

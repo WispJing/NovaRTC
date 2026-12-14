@@ -45,7 +45,8 @@ class GroupManagementServiceTest {
     void setUp() {
         jdbc = mock(JdbcTemplate.class);
         persistence = mock(MessagePersistenceService.class);
-        service = new GroupManagementService(jdbc, mock(UserRelationCacheService.class), mock(MinioUrlResolver.class), persistence);
+        service = new GroupManagementService(jdbc, mock(UserRelationCacheService.class), mock(MinioUrlResolver.class),
+                persistence, mock(RealtimeEventService.class), mock(GroupPresenceService.class));
     }
 
     @Test

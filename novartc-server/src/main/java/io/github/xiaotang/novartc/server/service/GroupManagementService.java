@@ -2,7 +2,9 @@ package io.github.xiaotang.novartc.server.service;
 
 import io.github.xiaotang.novartc.common.exception.ApplicationException;
 import io.github.xiaotang.novartc.server.controller.GroupController.Request;
-import lombok.RequiredArgsConstructor;
+import io.github.xiaotang.novartc.server.util.MinioUrlResolver;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -16,14 +18,27 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 /** 群管理写操作统一锁定群行，避免权限检查与成员变更并发交错。 */
+@Slf4j
 @Service
-@RequiredArgsConstructor
 public class GroupManagementService {
     private static final SecureRandom GROUP_NUMBER_RANDOM = new SecureRandom();
     private final JdbcTemplate jdbc;
     private final UserRelationCacheService caches;
-    private final io.github.xiaotang.novartc.server.util.MinioUrlResolver minioUrlResolver;
+    private final MinioUrlResolver minioUrlResolver;
     private final MessagePersistenceService persistence;
+    private final RealtimeEventService events;
+    private final GroupPresenceService presence;
+
+    public GroupManagementService(JdbcTemplate jdbc, UserRelationCacheService caches, MinioUrlResolver minioUrlResolver,
+                                  MessagePersistenceService persistence, @Lazy RealtimeEventService events,
+                                  @Lazy GroupPresenceService presence) {
+        this.jdbc = jdbc;
+        this.caches = caches;
+        this.minioUrlResolver = minioUrlResolver;
+        this.persistence = persistence;
+        this.events = events;
+        this.presence = presence;
+    }
 
     /** 与群管理写操作共用行锁，在持久化完成后释放；网络分发在事务外进行。 */
     @Transactional(rollbackFor = Exception.class)
@@ -47,6 +62,7 @@ public class GroupManagementService {
         Set<String> affected = new LinkedHashSet<>(); affected.add(actor);
         inviteUsers(group, actor, r.getUserIds(), affected);
         refresh(group, affected);
+        publishGroup(group, Set.of(), "create");
         return Map.of("groupId", group, "chatId", chat);
     }
 
@@ -117,7 +133,50 @@ public class GroupManagementService {
             }
             default -> throw new ApplicationException("未知操作");
         }
+        if ("invite".equals(operation) && affected.isEmpty()) return;
         if (!affected.isEmpty()) refresh(group, affected);
+        publishGroup(group, "invite".equals(operation) ? Set.of() : affected, operation);
+    }
+
+    record GroupSnapshot(String chatId, String name, String groupNum, boolean muteAll, boolean deleted) {}
+    record MemberSnapshot(String userId, String role, LocalDateTime muteUntil) {}
+
+    /** 在群行锁内批量读取变更后的快照，提交后才分发；离群者仅接收移除标记。 */
+    private void publishGroup(String group, Set<String> removed, String operation) {
+        GroupSnapshot info = jdbc.queryForObject(
+                "SELECT chat_id,group_name,group_num,mute_all,is_deleted FROM im_group_chat WHERE id=?",
+                (rs, n) -> new GroupSnapshot(rs.getString(1), rs.getString(2), rs.getString(3),
+                        rs.getBoolean(4), rs.getBoolean(5)), group);
+        List<MemberSnapshot> members = info.deleted() ? List.of() : jdbc.query(
+                "SELECT user_id,member_role,mute_until FROM im_group_member WHERE group_id=? AND is_deleted=0",
+                (rs, n) -> new MemberSnapshot(rs.getString(1), rs.getString(2), rs.getObject(3, LocalDateTime.class)), group);
+        events.afterCommit(() -> {
+            Map<String, Object> removal = Map.of("groupId", group, "chatId", info.chatId(), "removed", true);
+            for (String user : removed) events.send(user, "group", removal);
+            if (members.isEmpty()) return;
+            Set<String> online = null;
+            try {
+                online = presence.onlineMemberIds(members.stream().map(MemberSnapshot::userId).toList());
+            } catch (RuntimeException ex) {
+                log.warn("群在线人数查询失败，仍推送群变更: groupId={}", group, ex);
+            }
+            for (MemberSnapshot member : members) {
+                if (online != null && !online.contains(member.userId())) continue;
+                Map<String, Object> payload = new LinkedHashMap<>();
+                payload.put("groupId", group);
+                payload.put("chatId", info.chatId());
+                payload.put("removed", false);
+                payload.put("operation", operation);
+                payload.put("title", info.name());
+                payload.put("groupNum", info.groupNum());
+                payload.put("memberCount", members.size());
+                if (online != null) payload.put("onlineCount", online.size());
+                payload.put("muteAll", info.muteAll());
+                payload.put("role", member.role());
+                payload.put("muteUntil", member.muteUntil() == null ? null : member.muteUntil().toInstant(ZoneOffset.UTC).toString());
+                events.send(member.userId(), "group", payload);
+            }
+        });
     }
 
     /** 实时校验数据库，独立于风控禁言和异步关系缓存。 */

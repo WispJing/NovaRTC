@@ -13,6 +13,7 @@ import org.springframework.stereotype.Repository;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.UUID;
 import java.util.List;
@@ -35,8 +36,9 @@ public class IMReadStatusRepositoryImpl extends BaseMongoDaoIMpl<IMReadStatus> i
     }
 
     @Override
-    public void upsertReadStatuses(String userId, List<String> messageIds) {
-        if (messageIds == null || messageIds.isEmpty()) return;
+    public List<String> upsertReadStatuses(String userId, List<String> messageIds) {
+        if (messageIds == null || messageIds.isEmpty()) return List.of();
+        List<String> inserted = new ArrayList<>();
         for (int start = 0; start < messageIds.size(); start += MESSAGE_ID_BATCH_SIZE) {
             List<String> batch = messageIds.subList(start, Math.min(start + MESSAGE_ID_BATCH_SIZE, messageIds.size()));
             Set<String> existing = findReadMessageIds(userId, batch);
@@ -56,7 +58,7 @@ public class IMReadStatusRepositoryImpl extends BaseMongoDaoIMpl<IMReadStatus> i
                             .setOnInsert("read_at", now));
                 }
                 try {
-                    bulk.execute();
+                    bulk.execute().getUpserts().forEach(item -> inserted.add(missing.get(item.getIndex())));
                     break;
                 } catch (BulkOperationException ex) {
                     if (attempt != 0 || !(ex.getCause() instanceof MongoBulkWriteException cause)
@@ -64,9 +66,12 @@ public class IMReadStatusRepositoryImpl extends BaseMongoDaoIMpl<IMReadStatus> i
                             || cause.getWriteErrors().stream().anyMatch(error -> error.getCode() != 11000)) {
                         throw ex;
                     }
+                    // 无序批写可能部分成功；重试只会匹配已插入的记录，须保留首次成功的索引。
+                    cause.getWriteResult().getUpserts().forEach(item -> inserted.add(missing.get(item.getIndex())));
                 }
             }
         }
+        return inserted;
     }
 
     @Override

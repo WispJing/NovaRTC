@@ -24,6 +24,11 @@ import java.util.Set;
 public class ImGroupMemberServiceImpl extends ServiceImpl<ImGroupMemberMapper, ImGroupMember> implements IImGroupMemberService {
     private final UserRelationCacheService userRelationCacheService;
 
+    @Override
+    public List<ImGroupMemberMapper.SpeakingState> speakingStates(String userId) {
+        return baseMapper.speakingStates(userId);
+    }
+
     /**
      * 新增群成员关系并刷新相关缓存。
      */
