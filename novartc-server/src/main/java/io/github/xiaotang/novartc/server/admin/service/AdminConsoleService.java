@@ -476,7 +476,7 @@ public class AdminConsoleService {
         vo.setTargetUserId(message.getTargetUserId());
         vo.setSenderId(message.getSenderId());
         vo.setSenderName(message.getSenderName());
-        vo.setSenderAvatarUrl(message.getSenderAvatarUrl());
+        vo.setSenderAvatarUrl(minioUrlResolver.resolve(message.getSenderAvatarUrl()));
         vo.setMessageType(message.getMessageType());
         boolean recalled = Boolean.TRUE.equals(message.getRecalled());
         vo.setRecalled(recalled);
@@ -485,7 +485,8 @@ public class AdminConsoleService {
         if (!recalled) {
             vo.setMessageText(message.getMessageText());
             if (StringUtils.isNotBlank(message.getContentJson())) {
-                vo.setContent(JacksonUtil.toObject(message.getContentJson(), Object.class));
+                Object content = JacksonUtil.toObject(message.getContentJson(), Object.class);
+                vo.setContent(minioUrlResolver.resolveMessageContent(content));
             }
         }
         vo.setRead(superAdmin ? Boolean.FALSE : readIds.contains(message.getMessageId()));

@@ -154,10 +154,6 @@ minio:
   access-key: novartc
   secret-key: novartc123456
   bucket: novartc
-  # 图片/视频/文件的对外基址：走后端 7000 的 /api/file/object 代理，不再直连 MinIO。
-  # Docker Desktop + WSL2 下 MinIO 发布的 9002 只在宿主机回环可达，内网 IP 访问会被丢弃，
-  # 浏览器直连直链会导致其他机器看不到图片。换机器或网段时只改环境变量 NOVARTC_FILE_BASE。
-  url-prefix: ${NOVARTC_FILE_BASE:http://192.168.24.177:7000/api/file/object}
   max-file-size: 20
   allowed-extensions: jpg,jpeg,png,gif,webp,bmp,mp4,mp3,wav,pdf,doc,docx,xls,xlsx,zip
 

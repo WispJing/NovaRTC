@@ -10,6 +10,7 @@ import io.github.xiaotang.novartc.server.queue.ChatDispatchService;
 import io.github.xiaotang.novartc.server.service.MessagePersistenceService;
 import io.github.xiaotang.novartc.server.service.GroupManagementService;
 import io.github.xiaotang.novartc.server.service.UserRelationCacheService;
+import io.github.xiaotang.novartc.server.util.MinioUrlResolver;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
@@ -26,6 +27,7 @@ public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgB
 
     private final ChatDispatchService chatDispatchService;
     private final MessagePersistenceService messagePersistenceService;
+    private final MinioUrlResolver minioUrlResolver;
     private final UserRelationCacheService userRelationCacheService;
     private final RiskControlService riskControlService;
     private final GroupManagementService groupManagementService;
@@ -98,7 +100,8 @@ public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgB
             MessagePersistenceService.PersistResult result = msgBody.getIsGroup()
                     ? groupManagementService.persistGroupMessage(msgBody, userId)
                     : messagePersistenceService.persistOnce(msgBody, userId);
-            ChatMessage.MsgBody persistedMessage = result.message();
+            // 仅转换出站附件，不改动校验、持久化和重试指纹使用的原始请求。
+            ChatMessage.MsgBody persistedMessage = minioUrlResolver.resolveMessageAttachments(result.message());
             if (!result.created()) {
                 ctx.writeAndFlush(persistedMessage);
                 return;
