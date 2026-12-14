@@ -36,6 +36,7 @@ import java.util.stream.Collectors;
 @Configuration
 public class RocketMQConsumerConfig {
     private final Logger logger = LoggerFactory.getLogger(RocketMQConsumerConfig.class);
+    private final RocketMQHeader headers = new RocketMQHeader();
 
     @Value("${rocketmq.name-server}")
     private String nameServer;
@@ -66,15 +67,15 @@ public class RocketMQConsumerConfig {
         // 动态订阅：Tag 为当前实例 ID
         String instanceId = instanceIdProvider.getInstanceId();
         // 精确路由：只订阅本实例标签与兜底标签，Broker 侧过滤，避免全量广播
-        chatConsumer.subscribe(imConfigProperties.getChatTopic(), instanceId + " || " + RocketMQHeader.FALLBACK_TAG);
-        logger.info("RocketMQ 会话消息消费者订阅完成: topic={}, group={}, tags={} || {}", imConfigProperties.getChatTopic(), imConfigProperties.getChatConsumerGroup(), instanceId, RocketMQHeader.FALLBACK_TAG);
+        chatConsumer.subscribe(imConfigProperties.getChatTopic(), instanceId + " || " + headers.getFallbackTag());
+        logger.info("RocketMQ 会话消息消费者订阅完成: topic={}, group={}, tags={} || {}", imConfigProperties.getChatTopic(), imConfigProperties.getChatConsumerGroup(), instanceId, headers.getFallbackTag());
 
         chatConsumer.registerMessageListener((MessageListenerConcurrently) (msgList, context) -> {
             for (MessageExt msg : msgList) {
                 try {
                     ChatMessage.MsgBody msgBody = ChatMessage.MsgBody.parseFrom(msg.getBody());
-                    String msgId = msg.getProperty(RocketMQHeader.MSG_ID);
-                    String userStr = msg.getProperty(RocketMQHeader.TARGET_USER_ID);
+                    String msgId = msg.getProperty(headers.getMsgId());
+                    String userStr = msg.getProperty(headers.getTargetUserId());
                     Set<String> targetUserId = Arrays.stream(userStr.split(",")).collect(Collectors.toSet());
                     targetUserId = targetUserId.stream().filter(localSessionDispatcher::isLocalChannel).collect(Collectors.toSet());
                     if (msgBody.getIsGroup()) {
@@ -111,12 +112,12 @@ public class RocketMQConsumerConfig {
         presenceConsumer.registerMessageListener((MessageListenerConcurrently) (msgList, context) -> {
             for (MessageExt msg : msgList) {
                 try {
-                    String sourceInstanceId = msg.getProperty(RocketMQHeader.SOURCE_INSTANCE_ID);
+                    String sourceInstanceId = msg.getProperty(headers.getSourceInstanceId());
                     if (instanceIdProvider.getInstanceId().equals(sourceInstanceId)) {
                         continue;
                     }
                     ChatMessage.MsgBody msgBody = ChatMessage.MsgBody.parseFrom(msg.getBody());
-                    String targetUserStr = msg.getProperty(RocketMQHeader.TARGET_USER_ID);
+                    String targetUserStr = msg.getProperty(headers.getTargetUserId());
                     if (targetUserStr == null || targetUserStr.isBlank()) {
                         localSessionDispatcher.sendToAllUsers(msgBody);
                     } else {
@@ -151,7 +152,7 @@ public class RocketMQConsumerConfig {
         tokenKickConsumer.registerMessageListener((MessageListenerConcurrently) (msgList, context) -> {
             for (MessageExt msg : msgList) {
                 try {
-                    String sourceInstanceId = msg.getProperty(RocketMQHeader.SOURCE_INSTANCE_ID);
+                    String sourceInstanceId = msg.getProperty(headers.getSourceInstanceId());
                     if (instanceIdProvider.getInstanceId().equals(sourceInstanceId)) {
                         continue;
                     }

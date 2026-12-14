@@ -14,11 +14,10 @@ import java.io.Serializable;
 @Data
 public class JobResultMessage implements Serializable {
 
-    /** 处理器开始执行，尚未产生最终结果。 */
-    public static final String STATUS_PROCESSING = "PROCESSING";
-
-    /** 处理器已结束，{@link #success} 表示最终执行结果。 */
-    public static final String STATUS_COMPLETED = "COMPLETED";
+    /** 回传阶段，名称对应消息中的 executionStatus 字符串。 */
+    public enum Stage {
+        PROCESSING, COMPLETED
+    }
 
     /** 实际执行服务，用于校验路由与审计。 */
     private String targetService;

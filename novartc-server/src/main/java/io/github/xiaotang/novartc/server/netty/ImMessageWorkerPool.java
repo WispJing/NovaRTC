@@ -22,23 +22,17 @@ import java.util.concurrent.TimeUnit;
 @Component
 public class ImMessageWorkerPool {
 
-    private static final int MIN_WORKER_COUNT = 1;
-    private static final int DEFAULT_QUEUE_CAPACITY = 1024;
-    private static final int DEFAULT_SHUTDOWN_TIMEOUT_SECONDS = 10;
-
     private final ThreadPoolExecutor[] workers;
     private final int shutdownTimeoutSeconds;
 
     @Autowired
     public ImMessageWorkerPool(IMConfigProperties properties) {
-        this(resolveWorkerCount(properties),
-                positiveOrDefault(properties.getMessageWorkerQueueCapacity(), DEFAULT_QUEUE_CAPACITY),
-                positiveOrDefault(properties.getMessageWorkerShutdownTimeoutSeconds(),
-                        DEFAULT_SHUTDOWN_TIMEOUT_SECONDS));
+        this(resolveWorkerCount(properties), properties.getMessageWorkerQueueCapacity(),
+                properties.getMessageWorkerShutdownTimeoutSeconds());
     }
 
     ImMessageWorkerPool(int workerCount, int queueCapacity, int shutdownTimeoutSeconds) {
-        if (workerCount < MIN_WORKER_COUNT) {
+        if (workerCount < 1) {
             throw new IllegalArgumentException("IM 业务线程数必须大于 0");
         }
         if (queueCapacity < 1) {
@@ -126,7 +120,4 @@ public class ImMessageWorkerPool {
         throw new IllegalArgumentException("IM 业务线程数不能小于 0");
     }
 
-    private static int positiveOrDefault(Integer value, int defaultValue) {
-        return value == null ? defaultValue : value;
-    }
 }

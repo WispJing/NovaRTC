@@ -23,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 @RequiredArgsConstructor
 public class RocketMQTokenKickDispatchService implements TokenKickDispatchService {
     private final Logger logger = LoggerFactory.getLogger(RocketMQTokenKickDispatchService.class);
+    private final RocketMQHeader headers = new RocketMQHeader();
     private final RocketMQTemplate rocketMQTemplate;
     private final LocalSessionDispatcher localSessionDispatcher;
     private final InstanceIdProvider instanceIdProvider;
@@ -35,7 +36,7 @@ public class RocketMQTokenKickDispatchService implements TokenKickDispatchServic
             SendResult sendResult = rocketMQTemplate.syncSend(
                     imConfigProperties.getTokenKickTopic(),
                     MessageBuilder.withPayload(JacksonUtil.toJson(message).getBytes(StandardCharsets.UTF_8))
-                            .setHeader(RocketMQHeader.SOURCE_INSTANCE_ID, instanceIdProvider.getInstanceId())
+                            .setHeader(headers.getSourceInstanceId(), instanceIdProvider.getInstanceId())
                             .build()
             );
             logger.info("RocketMQ 令牌踢下线事件投递结果: {}", JacksonUtil.toJson(sendResult));

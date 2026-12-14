@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit;
 @Service
 public class HermesService {
     private static final Logger log = LoggerFactory.getLogger(HermesService.class);
+    private final JsonOutput jsonOutput = new JsonOutput();
     private final HermesProperties properties;
     private final HermesAccessService access;
     private final HermesChatAdapter chat;
@@ -147,7 +148,7 @@ public class HermesService {
             if (!state.owns(chatId, owner)) return;
             String raw = windows.take(chatId);
             if (raw == null || raw.isBlank()) return;
-            JsonNode batch = JsonOutput.parse(raw);
+            JsonNode batch = jsonOutput.parse(raw);
             if (!batch.isArray() || batch.size() != 5) {
                 silent(chatId, "window_corrupt");
                 return;

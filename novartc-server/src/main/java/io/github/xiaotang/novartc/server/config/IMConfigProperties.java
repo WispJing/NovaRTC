@@ -37,11 +37,13 @@ public class IMConfigProperties {
     /**
      * 每个 IM 业务分桶允许排队的最大消息数。
      */
-    private Integer messageWorkerQueueCapacity = 1024;
+    private int messageWorkerQueueCapacity = 1024;
     /**
      * IM 业务线程池优雅关闭等待时间（秒）。
      */
-    private Integer messageWorkerShutdownTimeoutSeconds = 10;
+    private int messageWorkerShutdownTimeoutSeconds = 10;
+    /** 关停时等待通知写入通道的时间（毫秒）。 */
+    private long shutdownFlushMillis = 3000L;
     /**
      * 单实例最大 IM 连接数，0 表示不限制
      */

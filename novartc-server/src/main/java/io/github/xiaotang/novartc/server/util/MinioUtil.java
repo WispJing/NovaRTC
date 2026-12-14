@@ -31,7 +31,7 @@ public class MinioUtil {
     /**
      * 桶公共读策略模板，允许匿名下载桶内对象
      */
-    private static final String PUBLIC_READ_POLICY_TEMPLATE = """
+    private final String publicReadPolicyTemplate = """
             {
               "Version": "2012-10-17",
               "Statement": [
@@ -80,7 +80,7 @@ public class MinioUtil {
      * 设置存储桶公共读策略，允许匿名下载。
      */
     public void setBucketPublicRead(String bucketName) {
-        String policy = PUBLIC_READ_POLICY_TEMPLATE.formatted(bucketName);
+        String policy = publicReadPolicyTemplate.formatted(bucketName);
         try {
             minioClient.setBucketPolicy(
                     SetBucketPolicyArgs.builder().bucket(bucketName).config(policy).build());

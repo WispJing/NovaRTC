@@ -17,7 +17,7 @@ import java.util.Map;
 @Component
 @RequiredArgsConstructor
 public class MinioUrlResolver {
-    private static final String OBJECT_PATH = "/api/file/object/";
+    private final String objectPath = "/api/file/object/";
     private final MinioProperties minioProperties;
 
     /** 兼容旧代理地址和 MinIO 直链；非本桶的绝对地址原样返回。 */
@@ -26,7 +26,7 @@ public class MinioUrlResolver {
         if (StringUtils.isBlank(objectKey)) {
             return value;
         }
-        return OBJECT_PATH + minioProperties.getBucket() + "/" + StringUtils.removeStart(objectKey, "/");
+        return objectPath + minioProperties.getBucket() + "/" + StringUtils.removeStart(objectKey, "/");
     }
 
     /**
@@ -49,8 +49,8 @@ public class MinioUrlResolver {
         }
 
         // 桶名只在直链或代理路径开头有特殊含义，不能截断 key 或第三方 URL 中的同名目录。
-        boolean proxy = path.startsWith(OBJECT_PATH);
-        String normalized = proxy ? path.substring(OBJECT_PATH.length()) : StringUtils.removeStart(path, "/");
+        boolean proxy = path.startsWith(objectPath);
+        String normalized = proxy ? path.substring(objectPath.length()) : StringUtils.removeStart(path, "/");
         String bucketPrefix = minioProperties.getBucket() + "/";
         if (normalized.startsWith(bucketPrefix)) {
             return normalized.substring(bucketPrefix.length());

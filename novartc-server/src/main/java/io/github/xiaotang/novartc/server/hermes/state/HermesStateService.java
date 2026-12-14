@@ -23,9 +23,9 @@ import java.util.UUID;
  */
 @Service
 public class HermesStateService {
-    private static final long EVENT_TTL_SECONDS = 172800;
-    private static final long SEARCH_TTL_SECONDS = 60;
-    private static final long EMOTION_TTL_SECONDS = 1800;
+    private final long eventTtlSeconds = 172800;
+    private final long maxSearchTtlSeconds = 60;
+    private final long emotionTtlSeconds = 1800;
     private static final DefaultRedisScript<Long> MARK = script("""
             if redis.call('SET', KEYS[1], '1', 'NX', 'EX', ARGV[1]) then return 1 end
             return 0
@@ -108,7 +108,7 @@ public class HermesStateService {
     }
 
     public boolean markEvent(String chatId, String messageId) {
-        return execute(MARK, List.of(key(chatId, "event:" + digest(messageId))), Long.toString(EVENT_TTL_SECONDS));
+        return execute(MARK, List.of(key(chatId, "event:" + digest(messageId))), Long.toString(eventTtlSeconds));
     }
 
     /** 固定租期，不续租。调用者须在每次外部调用及发送前检查 owns 和总 deadline。 */
@@ -177,13 +177,14 @@ public class HermesStateService {
         }
     }
 
-    public void replied(String chatId, boolean direct, String speakerId, String messageId, String topic, String emotion) {
+    public void replied(String chatId, boolean direct, String speakerId, String messageId, String topic, HermesEmotion emotion) {
         // 冷却仅限制被动唤醒；直接提问由调用者跳过 cooling。
         boolean updated = execute(REPLIED, List.of(key(chatId, "cooldown"), key(chatId, "followup"), key(chatId, "emotion")),
                 String.valueOf(properties.getRuntime().getCooldownSeconds()), Boolean.toString(direct),
                 bounded(speakerId, 256), bounded(messageId, 256), bounded(topic, 512),
                 String.valueOf(properties.getRuntime().getFollowupTurns()),
-                String.valueOf(properties.getRuntime().getFollowupSeconds()), safeEmotion(emotion), Long.toString(EMOTION_TTL_SECONDS));
+                String.valueOf(properties.getRuntime().getFollowupSeconds()),
+                (emotion == null ? HermesEmotion.NEUTRAL : emotion).wireValue(), Long.toString(emotionTtlSeconds));
         if (!updated) throw new IllegalStateException("Hermes reply state unavailable");
     }
 
@@ -199,11 +200,11 @@ public class HermesStateService {
         }
     }
 
-    public String emotion(String chatId) {
+    public HermesEmotion emotion(String chatId) {
         try {
-            return safeEmotion(redis.opsForValue().get(key(chatId, "emotion")));
+            return HermesEmotion.fromWireValue(redis.opsForValue().get(key(chatId, "emotion")));
         } catch (RuntimeException failure) {
-            return "neutral";
+            return HermesEmotion.NEUTRAL;
         }
     }
 
@@ -221,7 +222,7 @@ public class HermesStateService {
         if (value == null || value.length() > 65536 || configuredSeconds <= 0) return;
         try {
             redis.opsForValue().set(searchKey(chatId, query), value,
-                    Duration.ofSeconds(Math.min(SEARCH_TTL_SECONDS, configuredSeconds)));
+                    Duration.ofSeconds(Math.min(maxSearchTtlSeconds, configuredSeconds)));
         } catch (RuntimeException ignored) {
             // 缓存是可选优化，不替代预算和锁的失败关闭。
         }
@@ -267,10 +268,6 @@ public class HermesStateService {
     private static String normalizeQuery(String query) {
         if (query == null || query.isBlank()) throw new IllegalArgumentException("Search query required");
         return query.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
-    }
-
-    private static String safeEmotion(String emotion) {
-        return emotion != null && List.of("neutral", "happy", "curious", "concerned", "calm").contains(emotion) ? emotion : "neutral";
     }
 
     private static DefaultRedisScript<Long> script(String source) {

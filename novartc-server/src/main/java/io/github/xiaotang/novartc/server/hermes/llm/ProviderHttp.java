@@ -21,8 +21,8 @@ import static io.github.xiaotang.novartc.server.hermes.llm.ProviderException.Cat
 
 /** 有界响应、总 deadline、禁止重定向和自动重试的供应商 HTTP 传输。 */
 public final class ProviderHttp {
-    private static final int MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    private final JsonOutput jsonOutput = new JsonOutput();
     private final HttpClient client;
 
     public ProviderHttp() {
@@ -67,7 +67,7 @@ public final class ProviderHttp {
             }
             checkStatus(response.statusCode());
             try {
-                JsonNode parsed = JsonOutput.parse(new String(response.body(), java.nio.charset.StandardCharsets.UTF_8));
+                JsonNode parsed = jsonOutput.parse(new String(response.body(), java.nio.charset.StandardCharsets.UTF_8));
                 if (System.currentTimeMillis() >= deadlineEpochMs
                         || System.currentTimeMillis() - started >= remaining) {
                     throw new ProviderException(Category.DEADLINE);
@@ -114,6 +114,7 @@ public final class ProviderHttp {
     }
 
     private static final class LimitedBodySubscriber implements HttpResponse.BodySubscriber<byte[]> {
+        private final int maxResponseBytes = 2 * 1024 * 1024;
         private final HttpResponse.BodySubscriber<byte[]> delegate = HttpResponse.BodySubscribers.ofByteArray();
         private Flow.Subscription subscription;
         private int bytes;
@@ -136,7 +137,7 @@ public final class ProviderHttp {
                 return;
             }
             for (ByteBuffer buffer : buffers) {
-                if (buffer.remaining() > MAX_RESPONSE_BYTES - bytes) {
+                if (buffer.remaining() > maxResponseBytes - bytes) {
                     stopped = true;
                     subscription.cancel();
                     delegate.onError(new ProviderException(Category.INVALID_RESPONSE));

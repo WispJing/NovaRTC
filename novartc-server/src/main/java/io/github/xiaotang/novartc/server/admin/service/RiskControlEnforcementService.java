@@ -1,7 +1,8 @@
 package io.github.xiaotang.novartc.server.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import io.github.xiaotang.novartc.common.constant.LoginConstant;
+import io.github.xiaotang.novartc.common.enums.LoginScope;
+import io.github.xiaotang.novartc.common.enums.SessionSource;
 import io.github.xiaotang.novartc.server.entity.common.TokenKickMessage;
 import io.github.xiaotang.novartc.server.entity.mysql.AdminLoginLog;
 import io.github.xiaotang.novartc.server.queue.TokenKickDispatchService;
@@ -26,11 +27,11 @@ public class RiskControlEnforcementService {
         if (StringUtils.isBlank(userId)) {
             return;
         }
-        String finalScope = StringUtils.defaultIfBlank(scope, LoginConstant.LOGIN_SCOPE_IM);
-        if (LoginConstant.LOGIN_SCOPE_IM.equals(finalScope) || LoginConstant.LOGIN_SCOPE_ALL.equals(finalScope)) {
+        String finalScope = StringUtils.defaultIfBlank(scope, LoginScope.IM.name());
+        if (LoginScope.IM.matches(finalScope)) {
             forceLogoutImSessions(userId);
         }
-        if (LoginConstant.LOGIN_SCOPE_ADMIN.equals(finalScope) || LoginConstant.LOGIN_SCOPE_ALL.equals(finalScope)) {
+        if (LoginScope.ADMIN.matches(finalScope)) {
             forceLogoutAdminSessions(userId);
         }
     }
@@ -44,7 +45,7 @@ public class RiskControlEnforcementService {
         if (StringUtils.isBlank(userId)) {
             return;
         }
-        String userTokensKey = LoginConstant.USER_TOKEN_PREFIX + userId;
+        String userTokensKey = SessionSource.IM.userTokensKey(userId);
         Set<String> tokens = redisTemplate.opsForSet().members(userTokensKey);
         if (tokens == null || tokens.isEmpty()) {
             redisTemplate.delete(userTokensKey);
@@ -55,7 +56,7 @@ public class RiskControlEnforcementService {
             if (StringUtils.isBlank(token)) {
                 continue;
             }
-            redisTemplate.delete(LoginConstant.TOKEN_PREFIX + token);
+            redisTemplate.delete(SessionSource.IM.tokenKey(token));
             redisTemplate.opsForSet().remove(userTokensKey, token);
             tokenKickDispatchService.dispatch(new TokenKickMessage(userId, token));
         }
@@ -66,7 +67,7 @@ public class RiskControlEnforcementService {
         if (StringUtils.isBlank(userId)) {
             return;
         }
-        String userTokensKey = LoginConstant.ADMIN_USER_TOKEN_PREFIX + userId;
+        String userTokensKey = SessionSource.ADMIN.userTokensKey(userId);
         Set<String> tokens = redisTemplate.opsForSet().members(userTokensKey);
         if (tokens == null || tokens.isEmpty()) {
             redisTemplate.delete(userTokensKey);
@@ -77,7 +78,7 @@ public class RiskControlEnforcementService {
             if (StringUtils.isBlank(token)) {
                 continue;
             }
-            redisTemplate.delete(LoginConstant.ADMIN_TOKEN_PREFIX + token);
+            redisTemplate.delete(SessionSource.ADMIN.tokenKey(token));
             redisTemplate.opsForSet().remove(userTokensKey, token);
             AdminLoginLog log = adminLoginLogService.getOne(new LambdaQueryWrapper<AdminLoginLog>()
                     .eq(AdminLoginLog::getToken, token)

@@ -1,6 +1,7 @@
 package io.github.xiaotang.novartc.server.netty;
 
 import io.github.xiaotang.novartc.server.config.ChatAppLog;
+import io.github.xiaotang.novartc.server.config.IMConfigProperties;
 import io.github.xiaotang.novartc.server.config.InstanceDrainState;
 import io.github.xiaotang.novartc.server.queue.common.InstanceIdProvider;
 import io.github.xiaotang.novartc.server.queue.common.UserRouteService;
@@ -19,8 +20,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class ImGracefulShutdownService implements SmartLifecycle {
 
-    private static final long FLUSH_WINDOW_MILL = 3000L;
-
+    private final IMConfigProperties properties;
     private final NovaRTCServer novaRtcServer;
     private final LocalSessionDispatcher localSessionDispatcher;
     private final UserRouteService userRouteService;
@@ -69,7 +69,7 @@ public class ImGracefulShutdownService implements SmartLifecycle {
 
         // 4. 刷盘窗口，确保通知写入通道
         try {
-            Thread.sleep(FLUSH_WINDOW_MILL);
+            Thread.sleep(Math.max(0L, properties.getShutdownFlushMillis()));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

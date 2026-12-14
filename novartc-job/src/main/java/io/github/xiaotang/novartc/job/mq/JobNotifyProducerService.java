@@ -3,7 +3,6 @@ package io.github.xiaotang.novartc.job.mq;
 import io.github.xiaotang.novartc.common.job.JobInvokeMessage;
 import io.github.xiaotang.novartc.common.util.JacksonUtil;
 import io.github.xiaotang.novartc.job.config.JobMqProperties;
-import io.github.xiaotang.novartc.job.constant.JobConstants;
 import lombok.RequiredArgsConstructor;
 import org.apache.rocketmq.client.producer.SendResult;
 import org.apache.rocketmq.spring.core.RocketMQTemplate;
@@ -20,7 +19,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class JobNotifyProducerService {
 
-    private static final long SEND_TIMEOUT_MS = 3000L;
+    private final String logIdHeader = "JOB_LOG_ID";
 
     private final RocketMQTemplate rocketMQTemplate;
     private final JobMqProperties jobMqProperties;
@@ -35,9 +34,9 @@ public class JobNotifyProducerService {
         return rocketMQTemplate.syncSend(
                 jobMqProperties.getTopic() + ":" + message.getTargetService(),
                 MessageBuilder.withPayload(JacksonUtil.toJson(message))
-                        .setHeader(JobConstants.MQ_HEADER_LOG_ID, message.getLogId())
+                        .setHeader(logIdHeader, message.getLogId())
                         .build(),
-                SEND_TIMEOUT_MS
+                jobMqProperties.getSendTimeoutMs()
         );
     }
 }

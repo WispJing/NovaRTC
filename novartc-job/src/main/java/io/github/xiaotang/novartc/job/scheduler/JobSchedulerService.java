@@ -1,6 +1,8 @@
 package io.github.xiaotang.novartc.job.scheduler;
 
-import io.github.xiaotang.novartc.job.constant.JobConstants;
+import io.github.xiaotang.novartc.job.enums.JobConcurrency;
+import io.github.xiaotang.novartc.job.enums.JobScheduleType;
+import io.github.xiaotang.novartc.job.enums.JobStatus;
 import io.github.xiaotang.novartc.job.entity.mysql.JobInfo;
 import io.github.xiaotang.novartc.job.service.IJobInfoService;
 import lombok.RequiredArgsConstructor;
@@ -48,6 +50,7 @@ public class JobSchedulerService {
     private static final TimeZone UTC = TimeZone.getTimeZone("UTC");
 
     private final Scheduler scheduler;
+    private final QuartzJobKeys quartzJobKeys;
     private final IJobInfoService jobInfoService;
 
     /**
@@ -85,7 +88,7 @@ public class JobSchedulerService {
             JobKey key = jobKey(job.getId());
             configuredKeys.add(key);
             try {
-                if (JobConstants.STATUS_ENABLED.equals(job.getStatus())) {
+                if (JobStatus.ENABLED.getCode().equals(job.getStatus())) {
                     if (!isScheduleInSync(job)) {
                         schedule(job);
                         synchronizedCount++;
@@ -101,7 +104,7 @@ public class JobSchedulerService {
         }
 
         try {
-            for (JobKey actualKey : scheduler.getJobKeys(jobGroupEquals(JobConstants.QUARTZ_GROUP))) {
+            for (JobKey actualKey : scheduler.getJobKeys(jobGroupEquals(quartzJobKeys.getGroup()))) {
                 if (!configuredKeys.contains(actualKey)) {
                     scheduler.deleteJob(actualKey);
                     synchronizedCount++;
@@ -187,12 +190,12 @@ public class JobSchedulerService {
             return false;
         }
 
-        Class<? extends Job> expectedClass = JobConstants.CONCURRENT_ALLOWED.equals(job.getConcurrentAllowed())
+        Class<? extends Job> expectedClass = JobConcurrency.CONCURRENT.getCode().equals(job.getConcurrentAllowed())
                 ? ConcurrentJobNotifyJob.class : SerialJobNotifyJob.class;
         if (!expectedClass.equals(jobDetail.getJobClass())) {
             return false;
         }
-        if (JobConstants.SCHEDULE_TYPE_FIXED_RATE.equals(job.getScheduleType())) {
+        if (JobScheduleType.FIXED_RATE.name().equals(job.getScheduleType())) {
             return trigger instanceof SimpleTrigger simpleTrigger
                     && simpleTrigger.getRepeatInterval() == job.getFixedRateSeconds() * 1000L
                     && simpleTrigger.getRepeatCount() == SimpleTrigger.REPEAT_INDEFINITELY;
@@ -207,12 +210,12 @@ public class JobSchedulerService {
      * 允许并发用 {@link ConcurrentJobNotifyJob}，否则用带 {@code @DisallowConcurrentExecution} 的 {@link SerialJobNotifyJob}。
      */
     private JobDetail buildJobDetail(JobInfo job) {
-        Class<? extends Job> jobClass = JobConstants.CONCURRENT_ALLOWED.equals(job.getConcurrentAllowed())
+        Class<? extends Job> jobClass = JobConcurrency.CONCURRENT.getCode().equals(job.getConcurrentAllowed())
                 ? ConcurrentJobNotifyJob.class
                 : SerialJobNotifyJob.class;
         return JobBuilder.newJob(jobClass)
                 .withIdentity(jobKey(job.getId()))
-                .usingJobData(JobConstants.JOB_DATA_KEY_JOB_ID, job.getId())
+                .usingJobData(quartzJobKeys.getJobIdKey(), job.getId())
                 .build();
     }
 
@@ -220,7 +223,7 @@ public class JobSchedulerService {
         TriggerBuilder<Trigger> builder = TriggerBuilder.newTrigger()
                 .withIdentity(triggerKey(job.getId()))
                 .forJob(jobKey(job.getId()));
-        if (JobConstants.SCHEDULE_TYPE_FIXED_RATE.equals(job.getScheduleType())) {
+        if (JobScheduleType.FIXED_RATE.name().equals(job.getScheduleType())) {
             SimpleScheduleBuilder scheduleBuilder = SimpleScheduleBuilder.simpleSchedule()
                     .withIntervalInSeconds(job.getFixedRateSeconds())
                     .repeatForever()
@@ -234,10 +237,10 @@ public class JobSchedulerService {
     }
 
     private JobKey jobKey(String jobId) {
-        return JobKey.jobKey("job_" + jobId, JobConstants.QUARTZ_GROUP);
+        return JobKey.jobKey("job_" + jobId, quartzJobKeys.getGroup());
     }
 
     private TriggerKey triggerKey(String jobId) {
-        return TriggerKey.triggerKey("job_" + jobId, JobConstants.QUARTZ_GROUP);
+        return TriggerKey.triggerKey("job_" + jobId, quartzJobKeys.getGroup());
     }
 }

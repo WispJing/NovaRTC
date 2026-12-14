@@ -32,13 +32,14 @@ import java.util.stream.Collectors;
  * <p>
  * 按目标用户所在实例精确路由：以实例 ID 作为消息 Tag，Broker 侧完成过滤，
  * 各实例只拉取发给自己的消息，避免全量广播放大；路由表未命中的用户
- * 走 {@link RocketMQHeader#FALLBACK_TAG} 兜底，所有实例接收后按本地连接过滤投递。
+ * 走兜底标签，所有实例接收后按本地连接过滤投递。
  */
 @Service
 @ConditionalOnProperty(prefix = "rocketmq", name = "enabled", havingValue = "true")
 @RequiredArgsConstructor
 public class RocketMQChatDispatchService implements ChatDispatchService {
     private final Logger logger = LoggerFactory.getLogger(RocketMQChatDispatchService.class);
+    private final RocketMQHeader headers = new RocketMQHeader();
     private final RocketMQTemplate rocketMQTemplate;
     private final UserRouteService userRouteService;
     private final io.github.xiaotang.novartc.server.service.GroupManagementService groups;
@@ -88,7 +89,7 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
     /**
      * 按目标实例对用户分组。
      * <p>
-     * 路由表为空（或只剩本地实例的过期路由）的用户归入 {@link RocketMQHeader#FALLBACK_TAG} 组，
+     * 路由表为空（或只剩本地实例的过期路由）的用户归入兜底标签组，
      * 由各实例消费后按本地连接过滤，保证消息必达。
      *
      * @param userIds 非本实例在线的目标用户集合
@@ -105,7 +106,7 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
                     .filter(instanceId -> !StringUtils.equals(instanceId, localInstance))
                     .collect(Collectors.toSet());
             if (remoteInstances.isEmpty()) {
-                instanceToUsers.computeIfAbsent(RocketMQHeader.FALLBACK_TAG, key -> new HashSet<>()).add(userId);
+                instanceToUsers.computeIfAbsent(headers.getFallbackTag(), key -> new HashSet<>()).add(userId);
                 continue;
             }
             for (String instanceId : remoteInstances) {
@@ -121,8 +122,8 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
                     iMConfigProperties.getChatTopic() + ":" + tag,
                     MessageBuilder
                             .withPayload(message.toByteArray())
-                            .setHeader(RocketMQHeader.MSG_ID, message.getMessageId())
-                            .setHeader(RocketMQHeader.TARGET_USER_ID, String.join(",", userIds))
+                            .setHeader(headers.getMsgId(), message.getMessageId())
+                            .setHeader(headers.getTargetUserId(), String.join(",", userIds))
                             .build(),
                     message.getSender().getUserId()
             );

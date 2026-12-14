@@ -1,8 +1,9 @@
 package io.github.xiaotang.novartc.server.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import io.github.xiaotang.novartc.common.constant.LoginConstant;
 import io.github.xiaotang.novartc.common.enums.FriendRequestStatus;
+import io.github.xiaotang.novartc.common.enums.SessionField;
+import io.github.xiaotang.novartc.common.enums.SessionSource;
 import io.github.xiaotang.novartc.common.exception.ApplicationException;
 import io.github.xiaotang.novartc.common.exception.BusinessException;
 import io.github.xiaotang.novartc.common.result.ResultCode;
@@ -90,13 +91,7 @@ public class AdminConsoleService {
         if (user == null) {
             return List.of();
         }
-        return getRedisSessions(
-                LoginConstant.USER_TOKEN_PREFIX + targetUserId,
-                LoginConstant.TOKEN_PREFIX,
-                user,
-                LoginConstant.SESSION_SOURCE_IM,
-                userChannelManager.isOnline(targetUserId)
-        );
+        return getRedisSessions(user, SessionSource.IM, userChannelManager.isOnline(targetUserId));
     }
 
     public List<AdminSessionVO> listAdminSessions(String currentUserId) {
@@ -105,13 +100,7 @@ public class AdminConsoleService {
                 : Optional.ofNullable(imUserService.selectByUserId(currentUserId)).map(List::of).orElse(List.of());
         List<AdminSessionVO> result = new ArrayList<>();
         for (ImUser user : users) {
-            result.addAll(getRedisSessions(
-                    LoginConstant.ADMIN_USER_TOKEN_PREFIX + user.getId(),
-                    LoginConstant.ADMIN_TOKEN_PREFIX,
-                    user,
-                    LoginConstant.SESSION_SOURCE_ADMIN,
-                    true
-            ));
+            result.addAll(getRedisSessions(user, SessionSource.ADMIN, true));
         }
         result.sort(Comparator.comparing(AdminSessionVO::getLoginTime, Comparator.nullsLast(Long::compareTo)).reversed());
         return result;
@@ -546,19 +535,15 @@ public class AdminConsoleService {
         vo.setReceiverAvatarUrl(user == null ? null : minioUrlResolver.resolve(user.getAvatarUrl()));
     }
 
-    private List<AdminSessionVO> getRedisSessions(String userTokensKey,
-                                                 String tokenPrefix,
-                                                 ImUser user,
-                                                 String source,
-                                                 boolean onlineStatus) {
-        Set<String> tokens = redisTemplate.opsForSet().members(userTokensKey);
+    private List<AdminSessionVO> getRedisSessions(ImUser user, SessionSource source, boolean onlineStatus) {
+        Set<String> tokens = redisTemplate.opsForSet().members(source.userTokensKey(user.getId()));
         if (tokens == null || tokens.isEmpty()) {
             return List.of();
         }
         List<AdminSessionVO> sessions = new ArrayList<>();
         for (String token : tokens) {
-            String tokenKey = tokenPrefix + token;
-            Object userId = redisTemplate.opsForHash().get(tokenKey, LoginConstant.TOKEN_INFO_USER_ID);
+            String tokenKey = source.tokenKey(token);
+            Object userId = redisTemplate.opsForHash().get(tokenKey, SessionField.USER_ID.key());
             if (userId == null) {
                 continue;
             }
@@ -567,11 +552,11 @@ public class AdminConsoleService {
             vo.setUserNum(user.getUserNum());
             vo.setUsername(user.getUsername());
             vo.setToken(token);
-            vo.setClientType((String) redisTemplate.opsForHash().get(tokenKey, LoginConstant.TOKEN_INFO_CLIENT_TYPE));
-            Object loginTime = redisTemplate.opsForHash().get(tokenKey, LoginConstant.TOKEN_INFO_LOGIN_TIME);
+            vo.setClientType((String) redisTemplate.opsForHash().get(tokenKey, SessionField.CLIENT_TYPE.key()));
+            Object loginTime = redisTemplate.opsForHash().get(tokenKey, SessionField.LOGIN_TIME.key());
             vo.setLoginTime(loginTime == null ? null : Long.parseLong(loginTime.toString()));
-            vo.setOnline(LoginConstant.SESSION_SOURCE_IM.equals(source) ? onlineStatus : redisTemplate.hasKey(tokenKey));
-            vo.setSource(source);
+            vo.setOnline(source == SessionSource.IM ? onlineStatus : redisTemplate.hasKey(tokenKey));
+            vo.setSource(source.name());
             sessions.add(vo);
         }
         sessions.sort(Comparator.comparing(AdminSessionVO::getLoginTime, Comparator.nullsLast(Long::compareTo)).reversed());

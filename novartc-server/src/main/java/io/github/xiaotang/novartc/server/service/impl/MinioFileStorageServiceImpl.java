@@ -36,7 +36,7 @@ import java.util.UUID;
 public class MinioFileStorageServiceImpl implements FileStorageService {
     private static final Logger logger = LoggerFactory.getLogger(MinioFileStorageServiceImpl.class);
 
-    private static final long BYTES_PER_MB = 1024 * 1024L;
+    private final long bytesPerMb = 1024 * 1024L;
 
     private final MinioProperties minioProperties;
     private final MinioUtil minioUtil;
@@ -75,7 +75,7 @@ public class MinioFileStorageServiceImpl implements FileStorageService {
                 + "/" + fileName;
 
         String bucket = minioProperties.getBucket();
-        long partSize = minioProperties.getMaxFileSize() * BYTES_PER_MB;
+        long partSize = minioProperties.getMaxFileSize() * bytesPerMb;
         try (InputStream inputStream = file.getInputStream()) {
             minioUtil.putObject(bucket, objectName, inputStream, file.getContentType(), partSize);
         } catch (IOException e) {
@@ -149,7 +149,7 @@ public class MinioFileStorageServiceImpl implements FileStorageService {
             throw new BusinessException(ResultCode.PARAM_ERROR.code(), "上传文件不能为空");
         }
         resolveExtension(file.getOriginalFilename());
-        long maxBytes = minioProperties.getMaxFileSize() * BYTES_PER_MB;
+        long maxBytes = minioProperties.getMaxFileSize() * bytesPerMb;
         if (file.getSize() > maxBytes) {
             throw new BusinessException(ResultCode.PARAM_ERROR.code(),
                     "文件大小超出限制: 最大 " + minioProperties.getMaxFileSize() + "MB");

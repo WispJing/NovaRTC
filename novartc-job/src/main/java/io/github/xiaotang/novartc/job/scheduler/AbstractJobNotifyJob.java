@@ -1,6 +1,7 @@
 package io.github.xiaotang.novartc.job.scheduler;
 
-import io.github.xiaotang.novartc.job.constant.JobConstants;
+import io.github.xiaotang.novartc.job.enums.JobStatus;
+import io.github.xiaotang.novartc.job.enums.JobTriggerType;
 import io.github.xiaotang.novartc.job.entity.mysql.JobInfo;
 import io.github.xiaotang.novartc.job.service.IJobInfoService;
 import org.quartz.Job;
@@ -25,14 +26,17 @@ public abstract class AbstractJobNotifyJob implements Job {
     @Autowired
     private JobTriggerService jobTriggerService;
 
+    @Autowired
+    private QuartzJobKeys quartzJobKeys;
+
     @Override
     public void execute(JobExecutionContext context) {
-        String jobId = context.getMergedJobDataMap().getString(JobConstants.JOB_DATA_KEY_JOB_ID);
+        String jobId = context.getMergedJobDataMap().getString(quartzJobKeys.getJobIdKey());
         JobInfo jobInfo = jobInfoService.getById(jobId);
-        if (jobInfo == null || !JobConstants.STATUS_ENABLED.equals(jobInfo.getStatus())) {
+        if (jobInfo == null || !JobStatus.ENABLED.getCode().equals(jobInfo.getStatus())) {
             logger.warn("定时任务不存在或已停用，跳过触发: jobId={}", jobId);
             return;
         }
-        jobTriggerService.trigger(jobInfo, JobConstants.TRIGGER_TYPE_AUTO);
+        jobTriggerService.trigger(jobInfo, JobTriggerType.AUTO);
     }
 }

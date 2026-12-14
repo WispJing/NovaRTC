@@ -5,12 +5,15 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.xiaotang.novartc.common.util.JacksonUtil;
-import io.github.xiaotang.novartc.job.constant.JobConstants;
 import io.github.xiaotang.novartc.job.config.JobMqProperties;
 import io.github.xiaotang.novartc.job.dto.JobInfoVO;
 import io.github.xiaotang.novartc.job.dto.JobSaveRequest;
 import io.github.xiaotang.novartc.job.entity.mysql.JobInfo;
 import io.github.xiaotang.novartc.job.entity.mysql.JobLog;
+import io.github.xiaotang.novartc.job.enums.JobConcurrency;
+import io.github.xiaotang.novartc.job.enums.JobScheduleType;
+import io.github.xiaotang.novartc.job.enums.JobStatus;
+import io.github.xiaotang.novartc.job.enums.JobTriggerType;
 import io.github.xiaotang.novartc.job.scheduler.JobSchedulerService;
 import io.github.xiaotang.novartc.job.scheduler.JobTriggerService;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +40,10 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class JobManageService {
     private static final Logger logger = LoggerFactory.getLogger(JobManageService.class);
+
+    private final String invokeClassPrefix = "io.github.xiaotang.novartc";
+    private final int defaultTimeoutSeconds = 60;
+    private final int maxTimeoutSeconds = 86400;
 
     private final IJobInfoService jobInfoService;
     private final IJobLogService jobLogService;
@@ -101,8 +108,8 @@ public class JobManageService {
     @Transactional(rollbackFor = Exception.class)
     public JobInfoVO toggle(String id) {
         JobInfo job = requireJob(id);
-        boolean enabled = JobConstants.STATUS_ENABLED.equals(job.getStatus());
-        job.setStatus(enabled ? JobConstants.STATUS_DISABLED : JobConstants.STATUS_ENABLED);
+        boolean enabled = JobStatus.ENABLED.getCode().equals(job.getStatus());
+        job.setStatus(enabled ? JobStatus.DISABLED.getCode() : JobStatus.ENABLED.getCode());
         jobInfoService.updateById(job);
         synchronizeAfterCommit(job);
         logger.info("切换定时任务状态: jobId={}, jobName={}, status={}", job.getId(), job.getJobName(), job.getStatus());
@@ -125,7 +132,7 @@ public class JobManageService {
      */
     public void runNow(String id) {
         JobInfo job = requireJob(id);
-        jobTriggerService.trigger(job, JobConstants.TRIGGER_TYPE_MANUAL);
+        jobTriggerService.trigger(job, JobTriggerType.MANUAL);
     }
 
     /**
@@ -154,7 +161,7 @@ public class JobManageService {
     private void synchronizeAfterCommit(JobInfo job) {
         runAfterCommit(() -> {
             try {
-                if (JobConstants.STATUS_ENABLED.equals(job.getStatus())) {
+                if (JobStatus.ENABLED.getCode().equals(job.getStatus())) {
                     jobSchedulerService.schedule(job);
                 } else {
                     jobSchedulerService.unschedule(job.getId());
@@ -198,8 +205,8 @@ public class JobManageService {
         if (!jobMqProperties.getAllowedServices().contains(request.getTargetService())) {
             throw new IllegalArgumentException("目标服务未配置或不允许调度: " + request.getTargetService());
         }
-        boolean isCron = JobConstants.SCHEDULE_TYPE_CRON.equals(request.getScheduleType());
-        boolean isFixedRate = JobConstants.SCHEDULE_TYPE_FIXED_RATE.equals(request.getScheduleType());
+        boolean isCron = JobScheduleType.CRON.name().equals(request.getScheduleType());
+        boolean isFixedRate = JobScheduleType.FIXED_RATE.name().equals(request.getScheduleType());
         if (!isCron && !isFixedRate) {
             throw new IllegalArgumentException("调度类型仅支持 CRON 或 FIXED_RATE");
         }
@@ -215,8 +222,8 @@ public class JobManageService {
                 throw new IllegalArgumentException("固定频率间隔必须不小于 1 秒");
             }
         }
-        if (!request.getInvokeClass().startsWith(JobConstants.INVOKE_CLASS_PREFIX)) {
-            throw new IllegalArgumentException("执行类必须以 " + JobConstants.INVOKE_CLASS_PREFIX + " 开头");
+        if (!request.getInvokeClass().startsWith(invokeClassPrefix)) {
+            throw new IllegalArgumentException("执行类必须以 " + invokeClassPrefix + " 开头");
         }
         if (StringUtils.isNotBlank(request.getInvokeParams())) {
             JsonNode node = JacksonUtil.toObject(request.getInvokeParams(), JsonNode.class);
@@ -225,14 +232,14 @@ public class JobManageService {
             }
         }
         if (request.getConcurrentAllowed() == null) {
-            request.setConcurrentAllowed((byte) 0);
+            request.setConcurrentAllowed(JobConcurrency.SERIAL.getCode());
         }
         if (request.getTimeoutSeconds() == null) {
-            request.setTimeoutSeconds(JobConstants.DEFAULT_TIMEOUT_SECONDS);
+            request.setTimeoutSeconds(defaultTimeoutSeconds);
         }
         if (request.getTimeoutSeconds() < 1
-                || request.getTimeoutSeconds() > JobConstants.MAX_TIMEOUT_SECONDS) {
-            throw new IllegalArgumentException("执行超时时间必须在 1-86400 秒之间");
+                || request.getTimeoutSeconds() > maxTimeoutSeconds) {
+            throw new IllegalArgumentException("执行超时时间必须在 1-" + maxTimeoutSeconds + " 秒之间");
         }
         if (request.getTimeoutRerun() == null) {
             request.setTimeoutRerun((byte) 0);
@@ -241,7 +248,7 @@ public class JobManageService {
             throw new IllegalArgumentException("超时是否重跑仅支持 0 或 1");
         }
         if (request.getStatus() == null) {
-            request.setStatus(JobConstants.STATUS_ENABLED);
+            request.setStatus(JobStatus.ENABLED.getCode());
         }
     }
 
@@ -252,9 +259,9 @@ public class JobManageService {
         job.setInvokeMethod(request.getInvokeMethod());
         job.setInvokeParams(StringUtils.trimToNull(request.getInvokeParams()));
         job.setScheduleType(request.getScheduleType());
-        job.setCronExpression(JobConstants.SCHEDULE_TYPE_CRON.equals(request.getScheduleType())
+        job.setCronExpression(JobScheduleType.CRON.name().equals(request.getScheduleType())
                 ? StringUtils.trim(request.getCronExpression()) : null);
-        job.setFixedRateSeconds(JobConstants.SCHEDULE_TYPE_FIXED_RATE.equals(request.getScheduleType())
+        job.setFixedRateSeconds(JobScheduleType.FIXED_RATE.name().equals(request.getScheduleType())
                 ? request.getFixedRateSeconds() : null);
         job.setTimeoutSeconds(request.getTimeoutSeconds());
         job.setTimeoutRerun(request.getTimeoutRerun());

@@ -23,6 +23,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class RocketMQPresenceDispatchService implements PresenceDispatchService {
     private final Logger logger = LoggerFactory.getLogger(RocketMQPresenceDispatchService.class);
+    private final RocketMQHeader headers = new RocketMQHeader();
     private final RocketMQTemplate rocketMQTemplate;
     private final LocalSessionDispatcher localSessionDispatcher;
     private final InstanceIdProvider instanceIdProvider;
@@ -38,9 +39,9 @@ public class RocketMQPresenceDispatchService implements PresenceDispatchService 
             SendResult sendResult = rocketMQTemplate.syncSend(
                     imConfigProperties.getPresenceTopic(),
                     MessageBuilder.withPayload(message.toByteArray())
-                            .setHeader(RocketMQHeader.MSG_ID, message.getMessageId())
-                            .setHeader(RocketMQHeader.SOURCE_INSTANCE_ID, instanceIdProvider.getInstanceId())
-                            .setHeader(RocketMQHeader.TARGET_USER_ID, String.join(",", targetUserIds))
+                            .setHeader(headers.getMsgId(), message.getMessageId())
+                            .setHeader(headers.getSourceInstanceId(), instanceIdProvider.getInstanceId())
+                            .setHeader(headers.getTargetUserId(), String.join(",", targetUserIds))
                             .build()
             );
             logger.info("RocketMQ 在线状态事件投递结果: {}", JacksonUtil.toJson(sendResult));

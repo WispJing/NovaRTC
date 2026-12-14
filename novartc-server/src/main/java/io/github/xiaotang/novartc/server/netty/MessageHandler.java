@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component;
 @ChannelHandler.Sharable
 @RequiredArgsConstructor
 public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgBody> {
-    private static final String BUSY_MESSAGE = "服务繁忙，请稍后重试";
+    private final String busyMessage = "服务繁忙，请稍后重试";
 
     private final ChatDispatchService chatDispatchService;
     private final MessagePersistenceService messagePersistenceService;
@@ -59,7 +59,7 @@ public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgB
                 boolean accepted = imMessageWorkerPool.submit(
                         userId, () -> handleMessage(ctx, msgBody, userId));
                 if (!accepted) {
-                    WebSocketMsgHandler.sendSystemMessage(ctx, BUSY_MESSAGE);
+                    WebSocketMsgHandler.sendSystemMessage(ctx, busyMessage);
                 }
             }
 

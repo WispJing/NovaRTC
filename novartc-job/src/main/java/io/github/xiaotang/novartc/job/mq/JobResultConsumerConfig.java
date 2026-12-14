@@ -4,7 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import io.github.xiaotang.novartc.common.job.JobResultMessage;
 import io.github.xiaotang.novartc.common.util.JacksonUtil;
 import io.github.xiaotang.novartc.job.config.JobMqProperties;
-import io.github.xiaotang.novartc.job.constant.JobConstants;
+import io.github.xiaotang.novartc.job.enums.JobExecuteStatus;
 import io.github.xiaotang.novartc.job.entity.mysql.JobLog;
 import io.github.xiaotang.novartc.job.service.IJobLogService;
 import io.github.xiaotang.novartc.job.service.IJobInfoService;
@@ -96,7 +96,7 @@ public class JobResultConsumerConfig {
         String actualService = StringUtils.defaultIfBlank(result.getTargetService(), "novartc-server");
         if (expectedService != null && !StringUtils.equals(expectedService, actualService)) {
             JobLog update = new JobLog();
-            update.setExecuteStatus(JobConstants.EXECUTE_FAIL);
+            update.setExecuteStatus(JobExecuteStatus.FAIL.getCode());
             update.setExecuteErrorMsg("执行结果目标服务不一致: expected=" + expectedService
                     + ", actual=" + actualService);
             update.setFinishTime(Instant.now());
@@ -106,13 +106,13 @@ public class JobResultConsumerConfig {
             return;
         }
 
-        if (JobResultMessage.STATUS_PROCESSING.equals(result.getExecutionStatus())) {
+        if (JobResultMessage.Stage.PROCESSING.name().equals(result.getExecutionStatus())) {
             JobLog update = new JobLog();
-            update.setExecuteStatus(JobConstants.EXECUTE_PROCESSING);
+            update.setExecuteStatus(JobExecuteStatus.PROCESSING.getCode());
             update.setExecuteInstance(result.getInstanceId());
             boolean updated = jobLogService.update(update, new LambdaUpdateWrapper<JobLog>()
                     .eq(JobLog::getId, result.getLogId())
-                    .eq(JobLog::getExecuteStatus, JobConstants.EXECUTE_PENDING));
+                    .eq(JobLog::getExecuteStatus, JobExecuteStatus.PENDING.getCode()));
             if (updated) {
                 logger.info("任务已进入执行中状态: logId={}, jobId={}, instanceId={}",
                         result.getLogId(), result.getJobId(), result.getInstanceId());
@@ -124,13 +124,13 @@ public class JobResultConsumerConfig {
         }
 
         if (StringUtils.isNotBlank(result.getExecutionStatus())
-                && !JobResultMessage.STATUS_COMPLETED.equals(result.getExecutionStatus())) {
+                && !JobResultMessage.Stage.COMPLETED.name().equals(result.getExecutionStatus())) {
             throw new IllegalArgumentException("不支持的任务执行状态: " + result.getExecutionStatus());
         }
 
         JobLog update = new JobLog();
         update.setExecuteStatus(Boolean.TRUE.equals(result.getSuccess())
-                ? JobConstants.EXECUTE_SUCCESS : JobConstants.EXECUTE_FAIL);
+                ? JobExecuteStatus.SUCCESS.getCode() : JobExecuteStatus.FAIL.getCode());
         update.setExecuteErrorMsg(StringUtils.abbreviate(result.getErrorMsg(), 2000));
         update.setExecuteInstance(result.getInstanceId());
         update.setDurationMs(result.getDurationMs());
@@ -148,7 +148,7 @@ public class JobResultConsumerConfig {
         return jobLogService.update(update, new LambdaUpdateWrapper<JobLog>()
                 .eq(JobLog::getId, logId)
                 .in(JobLog::getExecuteStatus,
-                        JobConstants.EXECUTE_PENDING, JobConstants.EXECUTE_PROCESSING));
+                        JobExecuteStatus.PENDING.getCode(), JobExecuteStatus.PROCESSING.getCode()));
     }
 
     @PreDestroy

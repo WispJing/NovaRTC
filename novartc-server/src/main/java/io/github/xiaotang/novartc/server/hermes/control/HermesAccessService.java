@@ -35,8 +35,8 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class HermesAccessService {
-    private static final String CONTROL = "hermes_control";
-    private static final String PRIVACY = "hermes_privacy";
+    private final String controlCollection = "hermes_control";
+    private final String privacyCollection = "hermes_privacy";
     private final HermesProperties properties;
     private final ImGroupChatMapper groups;
     private final ImGroupMemberMapper members;
@@ -137,7 +137,7 @@ public class HermesAccessService {
     }
 
     public boolean optedOut(String chatId, String userId) {
-        Document document = mongo.findById(scope(chatId) + ":" + component(userId), Document.class, PRIVACY);
+        Document document = mongo.findById(scope(chatId) + ":" + component(userId), Document.class, privacyCollection);
         return document != null && Boolean.TRUE.equals(document.getBoolean("optout"));
     }
 
@@ -145,7 +145,7 @@ public class HermesAccessService {
     public void setOptOut(String chatId, String userId, boolean optout) {
         requireMember(chatId, userId);
         mongo.upsert(Query.query(Criteria.where("_id").is(scope(chatId) + ":" + component(userId))),
-                metadata(chatId).set("userId", userId).set("optout", optout), PRIVACY);
+                metadata(chatId).set("userId", userId).set("optout", optout), privacyCollection);
     }
 
     /** 内部受信任 API；HTTP 调用必须先 requireManager，不能接收浏览器 userId。 */
@@ -166,19 +166,19 @@ public class HermesAccessService {
         set(update, "searchEnabled", request.searchEnabled());
         set(update, "memoryRead", request.memoryRead());
         set(update, "memoryWrite", request.memoryWrite());
-        mongo.upsert(controlQuery(chatId), update, CONTROL);
+        mongo.upsert(controlQuery(chatId), update, controlCollection);
     }
 
     public void bumpGeneration(String chatId) {
         requireGroup(chatId);
-        mongo.upsert(controlQuery(chatId), metadata(chatId).set("generation", UUID.randomUUID().toString()), CONTROL);
+        mongo.upsert(controlQuery(chatId), metadata(chatId).set("generation", UUID.randomUUID().toString()), controlCollection);
     }
 
     /** 清空记忆先 blockMemory(true)，删除成功才 false；每次更改同时取消在途任务。 */
     public void blockMemory(String chatId, boolean blocked) {
         requireGroup(chatId);
         mongo.upsert(controlQuery(chatId), metadata(chatId).set("memoryBlocked", blocked)
-                .set("generation", UUID.randomUUID().toString()), CONTROL);
+                .set("generation", UUID.randomUUID().toString()), controlCollection);
     }
 
     /** 清空操作带独立 token；旧请求完成不能解除更新请求的屏蔽。 */
@@ -187,13 +187,13 @@ public class HermesAccessService {
         requireConfigured(chatId);
         String operation = UUID.randomUUID().toString();
         mongo.upsert(controlQuery(chatId), metadata(chatId).set("memoryBlocked", true)
-                .set("memoryOperation", operation).set("generation", operation), CONTROL);
+                .set("memoryOperation", operation).set("generation", operation), controlCollection);
         return operation;
     }
 
     public void finishMemoryClear(String chatId, String operation) {
         mongo.updateFirst(Query.query(Criteria.where("_id").is(scope(chatId)).and("memoryOperation").is(operation)),
-                metadata(chatId).set("memoryBlocked", false).set("generation", UUID.randomUUID().toString()), CONTROL);
+                metadata(chatId).set("memoryBlocked", false).set("generation", UUID.randomUUID().toString()), controlCollection);
     }
 
     /** 无论退出或恢复，跨服务操作未完成之前保持拒绝；完成时按token CAS。 */
@@ -202,14 +202,14 @@ public class HermesAccessService {
         requireConfigured(chatId);
         String operation = UUID.randomUUID().toString();
         mongo.upsert(Query.query(Criteria.where("_id").is(scope(chatId) + ":" + component(userId))),
-                metadata(chatId).set("userId", userId).set("optout", true).set("operation", operation), PRIVACY);
+                metadata(chatId).set("userId", userId).set("optout", true).set("operation", operation), privacyCollection);
         bumpGeneration(chatId);
         return operation;
     }
 
     public void finishPrivacy(String chatId, String userId, String operation, boolean optout) {
         mongo.updateFirst(Query.query(Criteria.where("_id").is(scope(chatId) + ":" + component(userId))
-                        .and("operation").is(operation)), metadata(chatId).set("optout", optout), PRIVACY);
+                        .and("operation").is(operation)), metadata(chatId).set("optout", optout), privacyCollection);
     }
 
     public boolean memoryBlocked(String chatId) {
@@ -268,7 +268,7 @@ public class HermesAccessService {
     }
 
     private Document control(String chatId) {
-        return mongo.findById(scope(chatId), Document.class, CONTROL);
+        return mongo.findById(scope(chatId), Document.class, controlCollection);
     }
 
     private Query controlQuery(String chatId) {

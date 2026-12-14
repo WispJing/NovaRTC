@@ -2,7 +2,7 @@ package io.github.xiaotang.novartc.job.service;
 
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import io.github.xiaotang.novartc.job.config.JobMqProperties;
-import io.github.xiaotang.novartc.job.constant.JobConstants;
+import io.github.xiaotang.novartc.job.enums.JobExecuteStatus;
 import io.github.xiaotang.novartc.job.entity.mysql.JobLog;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -31,14 +31,14 @@ public class JobLogTimeoutService {
         Instant cutoff = now.minusSeconds(timeoutSeconds);
 
         JobLog update = new JobLog();
-        update.setExecuteStatus(JobConstants.EXECUTE_FAIL);
+        update.setExecuteStatus(JobExecuteStatus.FAIL.getCode());
         update.setExecuteErrorMsg("任务执行结果回传超时（超过 " + timeoutSeconds
                 + " 秒），请核对执行实例与结果 Topic");
         update.setFinishTime(now);
 
         boolean updated = jobLogService.update(update, new LambdaUpdateWrapper<JobLog>()
                 .in(JobLog::getExecuteStatus,
-                        JobConstants.EXECUTE_PENDING, JobConstants.EXECUTE_PROCESSING)
+                        JobExecuteStatus.PENDING.getCode(), JobExecuteStatus.PROCESSING.getCode())
                 .le(JobLog::getTriggerTime, cutoff));
         if (updated) {
             logger.warn("已将超时未回传的任务日志收敛为失败: cutoff={}, timeoutSeconds={}",

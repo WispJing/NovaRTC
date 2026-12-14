@@ -3,6 +3,7 @@ package io.github.xiaotang.novartc.common.util;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
@@ -19,11 +20,6 @@ public class MD5Util {
     }
 
     /**
-     * 默认字符集 UTF-8
-     */
-    private static final String DEFAULT_CHARSET = "UTF-8";
-
-    /**
      * MD5 算法名称
      */
     private static final String ALGORITHM_MD5 = "MD5";
@@ -35,7 +31,7 @@ public class MD5Util {
      * @return 32 位小写 MD5 字符串，若加密失败返回 null
      */
     public static String md5(String text) {
-        return md5(text, DEFAULT_CHARSET);
+        return md5(text, StandardCharsets.UTF_8.name());
     }
 
     /**
@@ -124,7 +120,7 @@ public class MD5Util {
      * @return 匹配返回 true，否则 false
      */
     public static boolean verify(String text, String md5String) {
-        return verify(text, md5String, DEFAULT_CHARSET);
+        return verify(text, md5String, StandardCharsets.UTF_8.name());
     }
 
     /**

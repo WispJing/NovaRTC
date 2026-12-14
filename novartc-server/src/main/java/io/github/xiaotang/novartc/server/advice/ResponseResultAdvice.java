@@ -22,7 +22,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
 @RestControllerAdvice
 public class ResponseResultAdvice implements ResponseBodyAdvice<Object> {
     private static final String RESPONSE_BODY_ATTR = "responseBody";
-    private static final String ACTUATOR_PACKAGE_PREFIX = "org.springframework.boot.actuate";
+    private final String actuatorPackagePrefix = "org.springframework.boot.actuate";
 
     /**
      * 是否需要包装
@@ -31,7 +31,7 @@ public class ResponseResultAdvice implements ResponseBodyAdvice<Object> {
     public boolean supports(MethodParameter returnType,
                             Class<? extends HttpMessageConverter<?>> converterType) {
         Class<?> containingClass = returnType.getContainingClass();
-        if (containingClass.getName().startsWith(ACTUATOR_PACKAGE_PREFIX)) {
+        if (containingClass.getName().startsWith(actuatorPackagePrefix)) {
             return false;
         }
 

@@ -58,12 +58,12 @@ import java.util.stream.Collectors;
 @Service
 public class ChatServiceImpl implements ChatService {
     private static final Logger logger = LoggerFactory.getLogger(ChatServiceImpl.class);
-    private static final int READ_BATCH_SIZE = 1000;
+    private final int readBatchSize = 1000;
 
     /**
      * 撤回时限（分钟）
      */
-    private static final long RECALL_WINDOW_MINUTES = 2;
+    private final long recallWindowMinutes = 2;
 
     private final IImUserService imUserService;
     private final IImSingleChatService imSingleChatService;
@@ -301,7 +301,7 @@ public class ChatServiceImpl implements ChatService {
     }
 
     private void markReadBatches(String chatId, ChatAccess access, String userId, Long throughSeq) {
-        imMessageRepository.forEachOtherUserMessageIdBatch(chatId, userId, throughSeq, READ_BATCH_SIZE,
+        imMessageRepository.forEachOtherUserMessageIdBatch(chatId, userId, throughSeq, readBatchSize,
                 batch -> recordRead(access, userId, batch));
     }
 
@@ -346,7 +346,7 @@ public class ChatServiceImpl implements ChatService {
         }
         validateChatAccess(chatId, userId);
         List<String> unread = new ArrayList<>();
-        imMessageRepository.forEachOtherUserMessageIdBatch(chatId, userId, null, READ_BATCH_SIZE, batch -> {
+        imMessageRepository.forEachOtherUserMessageIdBatch(chatId, userId, null, readBatchSize, batch -> {
             Set<String> read = imReadStatusRepository.findReadMessageIds(userId, batch);
             batch.stream().filter(id -> !read.contains(id)).forEach(unread::add);
         });
@@ -375,7 +375,7 @@ public class ChatServiceImpl implements ChatService {
             throw new BusinessException(ResultCode.PARAM_ERROR.code(), "消息已被撤回");
         }
         Instant serverTime = message.getServerTime() != null ? message.getServerTime() : Instant.EPOCH;
-        if (Instant.now().isAfter(serverTime.plus(RECALL_WINDOW_MINUTES, ChronoUnit.MINUTES))) {
+        if (Instant.now().isAfter(serverTime.plus(recallWindowMinutes, ChronoUnit.MINUTES))) {
             throw new BusinessException(ResultCode.PARAM_ERROR.code(), "已超过撤回时限");
         }
 
@@ -624,9 +624,9 @@ public class ChatServiceImpl implements ChatService {
                 groupChats.stream().map(ChatInfoVO::getChatId).toList(), currentUserId);
         List<String> mentionIds = candidates.values().stream().flatMap(List::stream).toList();
         Set<String> readIds = new java.util.HashSet<>();
-        for (int start = 0; start < mentionIds.size(); start += READ_BATCH_SIZE) {
+        for (int start = 0; start < mentionIds.size(); start += readBatchSize) {
             readIds.addAll(imReadStatusRepository.findReadMessageIds(currentUserId,
-                    mentionIds.subList(start, Math.min(start + READ_BATCH_SIZE, mentionIds.size()))));
+                    mentionIds.subList(start, Math.min(start + readBatchSize, mentionIds.size()))));
         }
         for (ChatInfoVO groupChat : groupChats) {
             groupChat.setUnreadMentionMessageIds(candidates.getOrDefault(groupChat.getChatId(), List.of()).stream()
@@ -644,7 +644,7 @@ public class ChatServiceImpl implements ChatService {
     private Map<String, Integer> countUnreadMessages(List<String> chatIds, String currentUserId) {
         Map<String, Integer> counts = new java.util.HashMap<>();
         for (String chatId : chatIds) {
-            imMessageRepository.forEachOtherUserMessageIdBatch(chatId, currentUserId, null, READ_BATCH_SIZE, batch -> {
+            imMessageRepository.forEachOtherUserMessageIdBatch(chatId, currentUserId, null, readBatchSize, batch -> {
                 Set<String> read = imReadStatusRepository.findReadMessageIds(currentUserId, batch);
                 int unread = (int) batch.stream().filter(id -> !read.contains(id)).count();
                 counts.merge(chatId, unread, Integer::sum);

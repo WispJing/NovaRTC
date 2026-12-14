@@ -45,7 +45,7 @@ public class MessageIdUtil {
     /**
      * 时钟回退最大容忍毫秒数
      */
-    private static final long MAX_BACKWARD_MILLIS = 10L;
+    private final long maxBackwardMillis = 10L;
 
     /**
      * 各部分占用的bit数
@@ -67,6 +67,16 @@ public class MessageIdUtil {
     private static final long WORKER_ID_SHIFT = SEQUENCE_BITS;
     private static final long DATACENTER_ID_SHIFT = SEQUENCE_BITS + WORKER_ID_BITS;
     private static final long TIMESTAMP_SHIFT = SEQUENCE_BITS + WORKER_ID_BITS + DATACENTER_ID_BITS;
+
+    /** 每个数据中心可容纳的机器数量。 */
+    public static long workerIdCapacity() {
+        return MAX_WORKER_ID + 1;
+    }
+
+    /** 数据中心和机器编号合并后的最大节点编号。 */
+    public static long maxNodeId() {
+        return (MAX_DATACENTER_ID << WORKER_ID_BITS) | MAX_WORKER_ID;
+    }
 
     /**
      * 构造函数，使用默认起始时间（2024-01-01）
@@ -114,12 +124,12 @@ public class MessageIdUtil {
         // 处理时钟回退
         if (timestamp < lastTimestamp) {
             long offset = lastTimestamp - timestamp;
-            if (offset <= MAX_BACKWARD_MILLIS) {
+            if (offset <= maxBackwardMillis) {
                 // 微小回退：等待到 lastTimestamp
                 timestamp = waitUntil(lastTimestamp);
             } else {
                 throw new IllegalStateException(String.format(
-                        "Clock moved backwards by %d ms (max tolerated: %d ms)", offset, MAX_BACKWARD_MILLIS));
+                        "Clock moved backwards by %d ms (max tolerated: %d ms)", offset, maxBackwardMillis));
             }
         }
 

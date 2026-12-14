@@ -6,6 +6,8 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 
 import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Date;
 import java.util.Map;
 
@@ -16,35 +18,40 @@ import java.util.Map;
  * @description
  */
 public class JwtUtil {
-    // 建议 >= 32 字节
-    private static final String SECRET = "NovaRTC-Secret-Key-xiaotang-123456";
+    private final SecretKey key;
+    private final long expirationMillis;
 
-    // 过期时间（7天）
-    private static final long EXPIRATION = 7 * 24 * 60 * 60 * 1000L;
-
-    private static final SecretKey KEY = Keys.hmacShaKeyFor(SECRET.getBytes());
+    public JwtUtil(String secret, Duration expiration) {
+        // 未配置时沿用旧签名密钥，保证已签发的令牌仍可验证。
+        String signingSecret = secret == null ? "NovaRTC-Secret-Key-xiaotang-123456" : secret;
+        this.key = Keys.hmacShaKeyFor(signingSecret.getBytes(StandardCharsets.UTF_8));
+        this.expirationMillis = expiration.toMillis();
+        if (expirationMillis <= 0) {
+            throw new IllegalArgumentException("JWT 有效期必须为正数");
+        }
+    }
 
     /**
      * 生成 Token
      */
-    public static String generateToken(String userId, Map<String, Object> claims) {
+    public String generateToken(String userId, Map<String, Object> claims) {
         long now = System.currentTimeMillis();
 
         return Jwts.builder()
                 .subject(userId)
                 .issuedAt(new Date(now))
-                .expiration(new Date(now + EXPIRATION))
+                .expiration(new Date(now + expirationMillis))
                 .claims(claims)
-                .signWith(KEY)
+                .signWith(key)
                 .compact();
     }
 
     /**
      * 解析 Token
      */
-    public static Claims parseToken(String token) {
+    public Claims parseToken(String token) {
         return Jwts.parser()
-                .verifyWith(KEY)
+                .verifyWith(key)
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
@@ -53,14 +60,14 @@ public class JwtUtil {
     /**
      * 获取 userId
      */
-    public static String getUserId(String token) {
+    public String getUserId(String token) {
         return parseToken(token).getSubject();
     }
 
     /**
      * 是否过期
      */
-    public static boolean isExpired(String token) {
+    public boolean isExpired(String token) {
         return parseToken(token)
                 .getExpiration()
                 .before(new Date());
@@ -69,7 +76,7 @@ public class JwtUtil {
     /**
      * 校验 Token
      */
-    public static boolean validate(String token) {
+    public boolean validate(String token) {
         try {
             parseToken(token);
             return true;
@@ -81,7 +88,7 @@ public class JwtUtil {
     /**
      * 刷新 Token
      */
-    public static String refreshToken(String token) {
+    public String refreshToken(String token) {
         Claims claims = parseToken(token);
         return generateToken(claims.getSubject(), claims);
     }

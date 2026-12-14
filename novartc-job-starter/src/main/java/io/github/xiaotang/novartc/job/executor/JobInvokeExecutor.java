@@ -150,7 +150,7 @@ public class JobInvokeExecutor {
                                               long started,
                                               String instanceId) {
         JobResultMessage result = baseResult(message, instanceId);
-        result.setExecutionStatus(JobResultMessage.STATUS_PROCESSING);
+        result.setExecutionStatus(JobResultMessage.Stage.PROCESSING.name());
         result.setStartTime(Instant.ofEpochMilli(started).toString());
         return result;
     }
@@ -162,7 +162,7 @@ public class JobInvokeExecutor {
                                              long ended,
                                              String instanceId) {
         JobResultMessage result = baseResult(message, instanceId);
-        result.setExecutionStatus(JobResultMessage.STATUS_COMPLETED);
+        result.setExecutionStatus(JobResultMessage.Stage.COMPLETED.name());
         result.setSuccess(success);
         result.setErrorMsg(StringUtils.abbreviate(error, 2000));
         result.setStartTime(Instant.ofEpochMilli(started).toString());

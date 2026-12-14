@@ -1,6 +1,7 @@
 package io.github.xiaotang.novartc.server.service;
 
-import io.github.xiaotang.novartc.common.constant.LoginConstant;
+import io.github.xiaotang.novartc.common.enums.SessionField;
+import io.github.xiaotang.novartc.common.enums.SessionSource;
 import io.github.xiaotang.novartc.common.exception.BusinessException;
 import io.github.xiaotang.novartc.common.result.ResultCode;
 import io.github.xiaotang.novartc.common.util.JwtUtil;
@@ -22,7 +23,6 @@ import org.springframework.stereotype.Service;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 登录服务，负责 IM 端登录、续期、登出和踢端控制。
@@ -37,6 +37,7 @@ public class LoginService {
     private final UserRelationCacheService userRelationCacheService;
     private final RiskControlService riskControlService;
     private final MinioUrlResolver minioUrlResolver;
+    private final JwtUtil jwtUtil;
 
     /**
      * 登录（支持多端）
@@ -53,25 +54,25 @@ public class LoginService {
             throw new BusinessException(ResultCode.LOGIN_FAIL);
         }
 
-        riskControlService.assertLoginAllowed(imUser, LoginConstant.LOGIN_SCOPE_IM, clientType, ip, userAgent);
+        riskControlService.assertLoginAllowed(imUser, SessionSource.IM, clientType, ip, userAgent);
 
-        String token = JwtUtil.generateToken(userId, Map.of("clientType", clientType));
+        String token = jwtUtil.generateToken(userId, Map.of("clientType", clientType));
 
         // 使用 Hash 存储 token 的详细信息
-        String tokenKey = LoginConstant.TOKEN_PREFIX + token;
+        String tokenKey = SessionSource.IM.tokenKey(token);
         Map<String, String> tokenInfo = new HashMap<>();
-        tokenInfo.put(LoginConstant.TOKEN_INFO_USER_ID, userId);
-        tokenInfo.put(LoginConstant.TOKEN_INFO_CLIENT_TYPE, clientType);
-        tokenInfo.put(LoginConstant.TOKEN_INFO_LOGIN_TIME, String.valueOf(System.currentTimeMillis()));
+        tokenInfo.put(SessionField.USER_ID.key(), userId);
+        tokenInfo.put(SessionField.CLIENT_TYPE.key(), clientType);
+        tokenInfo.put(SessionField.LOGIN_TIME.key(), String.valueOf(System.currentTimeMillis()));
 
         // 踢出同端登录用户
         kickByClientType(userId, clientType);
 
         redisTemplate.opsForHash().putAll(tokenKey, tokenInfo);
-        redisTemplate.expire(tokenKey, LoginConstant.TOKEN_TTL, TimeUnit.SECONDS);
+        redisTemplate.expire(tokenKey, SessionSource.IM.ttl());
 
         // 将 token 加入用户的 Set 集合（多端）
-        redisTemplate.opsForSet().add(LoginConstant.USER_TOKEN_PREFIX + userId, token);
+        redisTemplate.opsForSet().add(SessionSource.IM.userTokensKey(userId), token);
         userRelationCacheService.rebuildUserRelationsCacheAsync(userId);
 
         LoginResponse response = LoginResponse.of(imUser, token);
@@ -83,13 +84,13 @@ public class LoginService {
      * 校验 token 是否有效。
      */
     public Boolean checkToken(String token) {
-        if (!JwtUtil.validate(token)) {
+        if (!jwtUtil.validate(token)) {
             return false;
         }
 
         // 2. Redis校验
-        String tokenKey = LoginConstant.TOKEN_PREFIX + token;
-        String userId = (String) redisTemplate.opsForHash().get(tokenKey, LoginConstant.TOKEN_INFO_USER_ID);
+        String tokenKey = SessionSource.IM.tokenKey(token);
+        String userId = (String) redisTemplate.opsForHash().get(tokenKey, SessionField.USER_ID.key());
 
         return userId != null;
     }
@@ -99,20 +100,20 @@ public class LoginService {
      */
     public String checkAndRefresh(String token) {
         // 1. JWT 校验
-        if (!JwtUtil.validate(token)) {
+        if (!jwtUtil.validate(token)) {
             throw new RuntimeException("令牌无效");
         }
 
         // 2. 从 Redis Hash 中获取 userId
-        String tokenKey = LoginConstant.TOKEN_PREFIX + token;
-        String userId = (String) redisTemplate.opsForHash().get(tokenKey, LoginConstant.TOKEN_INFO_USER_ID);
+        String tokenKey = SessionSource.IM.tokenKey(token);
+        String userId = (String) redisTemplate.opsForHash().get(tokenKey, SessionField.USER_ID.key());
 
         if (userId == null) {
             throw new RuntimeException("令牌已过期");
         }
 
         // 3. 刷新整个 Hash 的 TTL
-        redisTemplate.expire(tokenKey, LoginConstant.TOKEN_TTL, TimeUnit.SECONDS);
+        redisTemplate.expire(tokenKey, SessionSource.IM.ttl());
 
         return userId;
     }
@@ -134,14 +135,14 @@ public class LoginService {
             return;
         }
 
-        String tokenKey = LoginConstant.TOKEN_PREFIX + token;
-        String userId = (String) redisTemplate.opsForHash().get(tokenKey, LoginConstant.TOKEN_INFO_USER_ID);
-        String clientType = (String) redisTemplate.opsForHash().get(tokenKey, LoginConstant.TOKEN_INFO_CLIENT_TYPE);
+        String tokenKey = SessionSource.IM.tokenKey(token);
+        String userId = (String) redisTemplate.opsForHash().get(tokenKey, SessionField.USER_ID.key());
+        String clientType = (String) redisTemplate.opsForHash().get(tokenKey, SessionField.CLIENT_TYPE.key());
         if (userId != null) {
             // 删除 Hash
             redisTemplate.delete(tokenKey);
             // 从用户集合移除
-            redisTemplate.opsForSet().remove(LoginConstant.USER_TOKEN_PREFIX + userId, token);
+            redisTemplate.opsForSet().remove(SessionSource.IM.userTokensKey(userId), token);
             logger.info("用户：{}，设备：{} 已登出", userId, clientType);
         }
         // 发送踢人消息
@@ -153,9 +154,9 @@ public class LoginService {
      * 踢掉指定 token 对应的在线会话。
      */
     public void kick(String userId, String token) {
-        String tokenKey = LoginConstant.TOKEN_PREFIX + token;
+        String tokenKey = SessionSource.IM.tokenKey(token);
         redisTemplate.delete(tokenKey);
-        redisTemplate.opsForSet().remove(LoginConstant.USER_TOKEN_PREFIX + userId, token);
+        redisTemplate.opsForSet().remove(SessionSource.IM.userTokensKey(userId), token);
         tokenKickDispatchService.dispatch(new TokenKickMessage(userId, token));
     }
 
@@ -163,12 +164,12 @@ public class LoginService {
      * 踢掉用户指定客户端类型的所有在线会话。
      */
     public void kickByClientType(String userId, String clientType) {
-        String userTokensKey = LoginConstant.USER_TOKEN_PREFIX + userId;
+        String userTokensKey = SessionSource.IM.userTokensKey(userId);
         Set<String> tokens = redisTemplate.opsForSet().members(userTokensKey);
         if (tokens != null) {
             for (String token : tokens) {
-                String tokenKey = LoginConstant.TOKEN_PREFIX + token;
-                String type = (String) redisTemplate.opsForHash().get(tokenKey, LoginConstant.TOKEN_INFO_CLIENT_TYPE);
+                String tokenKey = SessionSource.IM.tokenKey(token);
+                String type = (String) redisTemplate.opsForHash().get(tokenKey, SessionField.CLIENT_TYPE.key());
                 if (clientType.equals(type)) {
                     kick(userId, token);
                 }
@@ -180,11 +181,11 @@ public class LoginService {
      * 踢掉用户的全部在线设备。
      */
     public void kickAll(String userId) {
-        String userTokensKey = LoginConstant.USER_TOKEN_PREFIX + userId;
+        String userTokensKey = SessionSource.IM.userTokensKey(userId);
         Set<String> tokens = redisTemplate.opsForSet().members(userTokensKey);
         if (tokens != null) {
             for (String token : tokens) {
-                redisTemplate.delete(LoginConstant.TOKEN_PREFIX + token);
+                redisTemplate.delete(SessionSource.IM.tokenKey(token));
                 tokenKickDispatchService.dispatch(new TokenKickMessage(userId, token));
             }
         }

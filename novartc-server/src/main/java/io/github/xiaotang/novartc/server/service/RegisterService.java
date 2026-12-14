@@ -28,7 +28,7 @@ public class RegisterService {
     /**
      * 密码最小长度
      */
-    private static final int MIN_PASSWORD_LENGTH = 6;
+    private final int minPasswordLength = 6;
 
     private final IImUserService imUserService;
 
@@ -68,7 +68,7 @@ public class RegisterService {
         if (StringUtils.isBlank(dto.getUsername())) {
             throw new BusinessException(ResultCode.PARAM_ERROR.code(), "用户名不能为空");
         }
-        if (StringUtils.isBlank(dto.getPassword()) || dto.getPassword().length() < MIN_PASSWORD_LENGTH) {
+        if (StringUtils.isBlank(dto.getPassword()) || dto.getPassword().length() < minPasswordLength) {
             throw new BusinessException(ResultCode.PARAM_ERROR.code(), "密码长度不能少于6位");
         }
         if (StringUtils.isBlank(dto.getEmail()) || !EMAIL_PATTERN.matcher(dto.getEmail()).matches()) {

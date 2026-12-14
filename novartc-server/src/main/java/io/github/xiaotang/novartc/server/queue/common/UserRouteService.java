@@ -23,7 +23,7 @@ public class UserRouteService {
     private final IMConfigProperties imConfigProperties;
     private final StringRedisTemplate redisTemplate;
     // 1小时，可根据心跳续期
-    private static final long EXPIRE_SECONDS = 3600;
+    private final long expireSeconds = 3600;
 
     private String getUserInstancesKey(String userId) {
         return imConfigProperties.getUserInstancesKeyPreFix() + userId;
@@ -42,7 +42,7 @@ public class UserRouteService {
         // 将实例ID添加到用户的Set中
         redisTemplate.opsForSet().add(instancesKey, instanceId);
         // 设置实例Key，并设置过期时间
-        redisTemplate.opsForValue().set(instanceKey, "online", EXPIRE_SECONDS, TimeUnit.SECONDS);
+        redisTemplate.opsForValue().set(instanceKey, "online", expireSeconds, TimeUnit.SECONDS);
         ChatAccessLog.log.info("用户路由注册完成: userId={}, instanceId={}", userId, instanceId);
     }
 
@@ -64,7 +64,7 @@ public class UserRouteService {
      */
     public void renewUser(String userId, String instanceId) {
         String instanceKey = getInstanceKey(userId, instanceId);
-        Boolean exists = redisTemplate.expire(instanceKey, EXPIRE_SECONDS, TimeUnit.SECONDS);
+        Boolean exists = redisTemplate.expire(instanceKey, expireSeconds, TimeUnit.SECONDS);
         if (exists) {
             ChatAccessLog.log.debug("用户路由续期完成: userId={}, instanceId={}", userId, instanceId);
         } else {

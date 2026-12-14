@@ -10,7 +10,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
-import java.util.Set;
 
 import static io.github.xiaotang.novartc.server.hermes.llm.ProviderException.Category;
 
@@ -18,7 +17,6 @@ import static io.github.xiaotang.novartc.server.hermes.llm.ProviderException.Cat
 @Component
 public class OpenAiCompatibleLlmClient implements LlmClient {
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final Set<String> ROLES = Set.of("system", "user", "assistant");
     private final HermesProperties properties;
     private final ProviderHttp http;
 
@@ -61,12 +59,12 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
         ArrayNode array = payload.putArray("messages");
         int totalChars = 0;
         for (Message message : messages) {
-            if (message == null || message.role() == null || !ROLES.contains(message.role())
+            if (message == null || message.role() == null
                     || message.content() == null || message.content().length() > 200000 - totalChars) {
                 throw new ProviderException(Category.INVALID_REQUEST);
             }
             totalChars += message.content().length();
-            array.addObject().put("role", message.role()).put("content", message.content());
+            array.addObject().put("role", message.role().wireValue()).put("content", message.content());
         }
         JsonNode response = http.post(profile.getEndpoint(), profile.getApiKey(), payload,
                 profile.getTimeoutSeconds(), deadlineEpochMs);

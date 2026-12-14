@@ -29,7 +29,7 @@ import java.util.stream.Collectors;
 @Repository
 public class IMReadStatusRepositoryImpl extends BaseMongoDaoIMpl<IMReadStatus> implements IMReadStatusRepository {
 
-    private static final int MESSAGE_ID_BATCH_SIZE = 1000;
+    private final int messageIdBatchSize = 1000;
 
     protected IMReadStatusRepositoryImpl() {
         super(IMReadStatus.class);
@@ -39,8 +39,8 @@ public class IMReadStatusRepositoryImpl extends BaseMongoDaoIMpl<IMReadStatus> i
     public List<String> upsertReadStatuses(String userId, List<String> messageIds) {
         if (messageIds == null || messageIds.isEmpty()) return List.of();
         List<String> inserted = new ArrayList<>();
-        for (int start = 0; start < messageIds.size(); start += MESSAGE_ID_BATCH_SIZE) {
-            List<String> batch = messageIds.subList(start, Math.min(start + MESSAGE_ID_BATCH_SIZE, messageIds.size()));
+        for (int start = 0; start < messageIds.size(); start += messageIdBatchSize) {
+            List<String> batch = messageIds.subList(start, Math.min(start + messageIdBatchSize, messageIds.size()));
             Set<String> existing = findReadMessageIds(userId, batch);
             List<String> missing = batch.stream().filter(id -> !existing.contains(id)).distinct().toList();
             if (missing.isEmpty()) continue;
@@ -81,8 +81,8 @@ public class IMReadStatusRepositoryImpl extends BaseMongoDaoIMpl<IMReadStatus> i
         }
 
         Set<String> result = new LinkedHashSet<>();
-        for (int start = 0; start < messageIds.size(); start += MESSAGE_ID_BATCH_SIZE) {
-            int end = Math.min(start + MESSAGE_ID_BATCH_SIZE, messageIds.size());
+        for (int start = 0; start < messageIds.size(); start += messageIdBatchSize) {
+            int end = Math.min(start + messageIdBatchSize, messageIds.size());
             Query query = Query.query(Criteria.where("user_id").is(userId)
                     .and("message_id").in(messageIds.subList(start, end)));
             find(query).stream()

@@ -1,7 +1,9 @@
 package io.github.xiaotang.novartc.job.scheduler;
 
 import io.github.xiaotang.novartc.common.job.JobInvokeMessage;
-import io.github.xiaotang.novartc.job.constant.JobConstants;
+import io.github.xiaotang.novartc.job.enums.JobExecuteStatus;
+import io.github.xiaotang.novartc.job.enums.JobSendStatus;
+import io.github.xiaotang.novartc.job.enums.JobTriggerType;
 import io.github.xiaotang.novartc.job.entity.mysql.JobInfo;
 import io.github.xiaotang.novartc.job.entity.mysql.JobLog;
 import io.github.xiaotang.novartc.job.mq.JobNotifyProducerService;
@@ -35,21 +37,21 @@ public class JobTriggerService {
      * 触发一次任务执行。
      *
      * @param jobInfo     任务定义
-     * @param triggerType 触发方式 {@link JobConstants#TRIGGER_TYPE_AUTO} / {@link JobConstants#TRIGGER_TYPE_MANUAL}
+     * @param triggerType 自动或手动触发
      */
-    public void trigger(JobInfo jobInfo, String triggerType) {
+    public void trigger(JobInfo jobInfo, JobTriggerType triggerType) {
         Instant triggerTime = Instant.now();
 
         JobLog jobLog = new JobLog();
         jobLog.setId(UUID.randomUUID().toString().replace("-", ""));
         jobLog.setJobId(jobInfo.getId());
         jobLog.setJobName(jobInfo.getJobName());
-        jobLog.setTriggerType(triggerType);
+        jobLog.setTriggerType(triggerType.name());
         jobLog.setInvokeClass(jobInfo.getInvokeClass());
         jobLog.setInvokeMethod(jobInfo.getInvokeMethod());
         jobLog.setInvokeParams(jobInfo.getInvokeParams());
-        jobLog.setSendStatus(JobConstants.SEND_FAIL);
-        jobLog.setExecuteStatus(JobConstants.EXECUTE_PENDING);
+        jobLog.setSendStatus(JobSendStatus.FAIL.getCode());
+        jobLog.setExecuteStatus(JobExecuteStatus.PENDING.getCode());
         jobLog.setTriggerTime(triggerTime);
         jobLogService.save(jobLog);
 
@@ -61,14 +63,14 @@ public class JobTriggerService {
         message.setInvokeClass(jobInfo.getInvokeClass());
         message.setInvokeMethod(jobInfo.getInvokeMethod());
         message.setInvokeParams(jobInfo.getInvokeParams());
-        message.setTriggerType(triggerType);
+        message.setTriggerType(triggerType.name());
         message.setTriggerTime(triggerTime.toString());
         message.setTimeoutSeconds(jobInfo.getTimeoutSeconds());
         message.setTimeoutRerun(jobInfo.getTimeoutRerun());
 
         try {
             SendResult sendResult = jobNotifyProducerService.send(message);
-            jobLog.setSendStatus(JobConstants.SEND_SUCCESS);
+            jobLog.setSendStatus(JobSendStatus.SUCCESS.getCode());
             jobLogService.updateById(jobLog);
             logger.info("定时任务触发成功: logId={}, jobId={}, jobName={}, triggerType={}, msgId={}",
                     jobLog.getId(), jobInfo.getId(), jobInfo.getJobName(), triggerType, sendResult.getMsgId());
@@ -76,7 +78,7 @@ public class JobTriggerService {
             String sendError = StringUtils.abbreviate(e.toString(), 1000);
             jobLog.setSendErrorMsg(sendError);
             // 通知未发送成功时任务不可能被执行，直接结束日志，避免永久停留在待回传。
-            jobLog.setExecuteStatus(JobConstants.EXECUTE_FAIL);
+            jobLog.setExecuteStatus(JobExecuteStatus.FAIL.getCode());
             jobLog.setExecuteErrorMsg("任务执行通知发送失败: " + sendError);
             jobLog.setFinishTime(Instant.now());
             jobLogService.updateById(jobLog);

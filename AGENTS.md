@@ -40,12 +40,7 @@ All MySQL schema changes must go through Flyway migrations; hand-altering tables
 - Backend time must be unified to UTC. When adding or modifying time-related logic, use UTC explicitly in Java APIs, JDBC/MySQL parameters, JSON serialization, scheduled tasks, and logs; do not depend on the machine default time zone or implicit local time.
 
 ## Testing Guidelines
-Current automated test coverage is minimal. Existing tests live under `*/src/test/java`; at present, `novartc-common/src/test/java/MD5Common.java` is the main example.
-
-- Add tests beside the module you change.
-- Name test classes `*Test`.
-- Prefer focused unit tests for utilities/services and integration tests only when persistence or messaging behavior changes.
-- Run the affected tests with `-DskipTests=false` before opening a PR when possible, and report any verification that the local environment prevented.
+- 不要编写单元测试，不要新增或扩展单元测试文件。
 
 ## Commit & Pull Request Guidelines
 Recent commits use short Chinese summaries such as `Codex-增加注释` and `Codex-增加Admin`. Keep commit messages short, imperative, and scoped to one change.

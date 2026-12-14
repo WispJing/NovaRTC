@@ -12,14 +12,18 @@ import java.util.Map;
  * @Description TODO
  **/
 public class ResponseMsgBody {
-    /**
-     * 失败编码
-     */
-    public static final int FAIL_CODE = 404;
-    /**
-     * 成功编码
-     */
-    public static final int SUCCESS_CODE = 200;
+    private enum Status {
+        SUCCESS(200, "处理成功！"), FAIL(404, "处理失败！");
+
+        private final int code;
+        private final String message;
+
+        Status(int code, String message) {
+            this.code = code;
+            this.message = message;
+        }
+    }
+
     /**
      * 状态码
      */
@@ -35,16 +39,17 @@ public class ResponseMsgBody {
     private Map<String, Object> body = new HashMap<>();
 
     public static ResponseMsgBody success() {
-        ResponseMsgBody rmb = new ResponseMsgBody();
-        rmb.setCode(SUCCESS_CODE);
-        rmb.setMsg("处理成功！");
-        return rmb;
+        return of(Status.SUCCESS);
     }
 
     public static ResponseMsgBody fail() {
+        return of(Status.FAIL);
+    }
+
+    private static ResponseMsgBody of(Status status) {
         ResponseMsgBody rmb = new ResponseMsgBody();
-        rmb.setCode(FAIL_CODE);
-        rmb.setMsg("处理失败！");
+        rmb.setCode(status.code);
+        rmb.setMsg(status.message);
         return rmb;
     }
 
@@ -59,7 +64,7 @@ public class ResponseMsgBody {
     }
 
     public ResponseMsgBody addTokenErr() {
-        this.getBody().put("tokenErr", FAIL_CODE);
+        this.getBody().put("tokenErr", Status.FAIL.code);
         return this;
     }
 

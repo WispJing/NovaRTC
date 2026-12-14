@@ -1,8 +1,12 @@
 package io.github.xiaotang.novartc.server.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import io.github.xiaotang.novartc.common.constant.LoginConstant;
-import io.github.xiaotang.novartc.common.constant.RiskConstant;
+import io.github.xiaotang.novartc.common.enums.GroupMuteScope;
+import io.github.xiaotang.novartc.common.enums.LoginAlertType;
+import io.github.xiaotang.novartc.common.enums.LoginScope;
+import io.github.xiaotang.novartc.common.enums.SessionField;
+import io.github.xiaotang.novartc.common.enums.SessionSource;
+import io.github.xiaotang.novartc.common.enums.UserControlType;
 import io.github.xiaotang.novartc.common.exception.BusinessException;
 import io.github.xiaotang.novartc.common.result.ResultCode;
 import io.github.xiaotang.novartc.common.util.StringUtil;
@@ -44,6 +48,7 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class RiskControlService {
+    private final String manualBlacklistSource = "MANUAL";
     private final IRiskUserControlService riskUserControlService;
     private final IRiskGroupMuteService riskGroupMuteService;
     private final IRiskBlacklistService riskBlacklistService;
@@ -65,12 +70,12 @@ public class RiskControlService {
     @Transactional(rollbackFor = Exception.class)
     public RiskUserControlVO banLogin(String operatorUserId, String operatorName, AdminRiskUserControlRequest request) {
         validateUser(request.getUserId());
-        String scope = StringUtils.defaultIfBlank(request.getScope(), LoginConstant.LOGIN_SCOPE_IM);
-        closeUserControls(request.getUserId(), RiskConstant.USER_CONTROL_LOGIN_BAN, scope);
+        String scope = StringUtils.defaultIfBlank(request.getScope(), LoginScope.IM.name());
+        closeUserControls(request.getUserId(), UserControlType.LOGIN_BAN, scope);
         RiskUserControl entity = new RiskUserControl();
         entity.setId(StringUtil.uuid32());
         entity.setUserId(request.getUserId());
-        entity.setControlType(RiskConstant.USER_CONTROL_LOGIN_BAN);
+        entity.setControlType(UserControlType.LOGIN_BAN.name());
         entity.setScope(scope);
         entity.setReason(request.getReason());
         entity.setExpiresAt(request.getExpiresAt());
@@ -88,12 +93,12 @@ public class RiskControlService {
     @Transactional(rollbackFor = Exception.class)
     public RiskUserControlVO muteUser(String operatorUserId, String operatorName, AdminRiskUserControlRequest request) {
         validateUser(request.getUserId());
-        closeUserControls(request.getUserId(), RiskConstant.USER_CONTROL_SEND_MUTE, LoginConstant.LOGIN_SCOPE_ALL);
+        closeUserControls(request.getUserId(), UserControlType.SEND_MUTE, LoginScope.ALL.name());
         RiskUserControl entity = new RiskUserControl();
         entity.setId(StringUtil.uuid32());
         entity.setUserId(request.getUserId());
-        entity.setControlType(RiskConstant.USER_CONTROL_SEND_MUTE);
-        entity.setScope(LoginConstant.LOGIN_SCOPE_ALL);
+        entity.setControlType(UserControlType.SEND_MUTE.name());
+        entity.setScope(LoginScope.ALL.name());
         entity.setReason(request.getReason());
         entity.setExpiresAt(request.getExpiresAt());
         entity.setStatus((byte) 1);
@@ -128,11 +133,11 @@ public class RiskControlService {
     @Transactional(rollbackFor = Exception.class)
     public RiskGroupMuteVO muteGroupAll(String operatorUserId, String operatorName, AdminRiskGroupMuteRequest request) {
         validateGroup(request.getGroupId());
-        closeGroupMutes(request.getGroupId(), null, RiskConstant.GROUP_MUTE_SCOPE_ALL);
+        closeGroupMutes(request.getGroupId(), null, GroupMuteScope.GROUP_ALL);
         RiskGroupMute entity = new RiskGroupMute();
         entity.setId(StringUtil.uuid32());
         entity.setGroupId(request.getGroupId());
-        entity.setMuteScope(RiskConstant.GROUP_MUTE_SCOPE_ALL);
+        entity.setMuteScope(GroupMuteScope.GROUP_ALL.name());
         entity.setReason(request.getReason());
         entity.setExpiresAt(request.getExpiresAt());
         entity.setStatus((byte) 1);
@@ -148,12 +153,12 @@ public class RiskControlService {
     public RiskGroupMuteVO muteGroupUser(String operatorUserId, String operatorName, AdminRiskGroupMuteRequest request) {
         validateGroup(request.getGroupId());
         validateUser(request.getUserId());
-        closeGroupMutes(request.getGroupId(), request.getUserId(), RiskConstant.GROUP_MUTE_SCOPE_USER);
+        closeGroupMutes(request.getGroupId(), request.getUserId(), GroupMuteScope.USER);
         RiskGroupMute entity = new RiskGroupMute();
         entity.setId(StringUtil.uuid32());
         entity.setGroupId(request.getGroupId());
         entity.setUserId(request.getUserId());
-        entity.setMuteScope(RiskConstant.GROUP_MUTE_SCOPE_USER);
+        entity.setMuteScope(GroupMuteScope.USER.name());
         entity.setReason(request.getReason());
         entity.setExpiresAt(request.getExpiresAt());
         entity.setStatus((byte) 1);
@@ -199,7 +204,7 @@ public class RiskControlService {
         if (existing != null) {
             existing.setStatus((byte) 1);
             existing.setReason(request.getReason());
-            existing.setSource(RiskConstant.BLACKLIST_SOURCE_MANUAL);
+            existing.setSource(manualBlacklistSource);
             existing.setOperatorUserId(operatorUserId);
             existing.setOperatorName(resolveOperatorName(operatorUserId, operatorName));
             riskBlacklistService.updateById(existing);
@@ -211,7 +216,7 @@ public class RiskControlService {
         entity.setId(StringUtil.uuid32());
         entity.setOwnerUserId(request.getOwnerUserId());
         entity.setBlockedUserId(request.getBlockedUserId());
-        entity.setSource(RiskConstant.BLACKLIST_SOURCE_MANUAL);
+        entity.setSource(manualBlacklistSource);
         entity.setReason(request.getReason());
         entity.setStatus((byte) 1);
         entity.setOperatorUserId(operatorUserId);
@@ -252,26 +257,26 @@ public class RiskControlService {
         riskLoginAlertService.updateById(entity);
     }
 
-    public void assertLoginAllowed(ImUser user, String scope, String clientType, String ip, String userAgent) {
+    public void assertLoginAllowed(ImUser user, SessionSource source, String clientType, String ip, String userAgent) {
         if (user == null) {
             return;
         }
-        RiskUserControl activeControl = riskControlCacheService.findActiveUserControl(user.getId(), RiskConstant.USER_CONTROL_LOGIN_BAN, scope);
+        RiskUserControl activeControl = riskControlCacheService.findActiveUserControl(user.getId(), UserControlType.LOGIN_BAN, source.scope());
         if (activeControl != null) {
-            createLoginAlert(user, clientType, ip, userAgent, RiskConstant.ALERT_TYPE_LOGIN_BANNED, RiskConstant.ALERT_LEVEL_HIGH, StringUtils.defaultIfBlank(activeControl.getReason(), "账号已被封禁，禁止登录"));
+            createLoginAlert(user, clientType, ip, userAgent, LoginAlertType.LOGIN_BANNED, StringUtils.defaultIfBlank(activeControl.getReason(), "账号已被封禁，禁止登录"));
             throw new BusinessException(ResultCode.FORBIDDEN.code(), "账号已被封禁，禁止登录");
         }
-        if (hasDifferentClientOnline(user.getId(), clientType, LoginConstant.LOGIN_SCOPE_ADMIN.equals(scope))) {
-            createLoginAlert(user, clientType, ip, userAgent, RiskConstant.ALERT_TYPE_MULTI_CLIENT, RiskConstant.ALERT_LEVEL_LOW, "同账号在其他客户端存在有效登录");
+        if (hasDifferentClientOnline(user.getId(), clientType, source)) {
+            createLoginAlert(user, clientType, ip, userAgent, LoginAlertType.MULTI_CLIENT, "同账号在其他客户端存在有效登录");
         }
     }
 
     public void recordPasswordError(ImUser user, String userNum, String username, String clientType, String ip, String userAgent) {
-        createLoginAlert(user, userNum, username, clientType, ip, userAgent, RiskConstant.ALERT_TYPE_PASSWORD_ERROR, RiskConstant.ALERT_LEVEL_MEDIUM, "密码错误或异常登录尝试");
+        createLoginAlert(user, userNum, username, clientType, ip, userAgent, LoginAlertType.PASSWORD_ERROR, "密码错误或异常登录尝试");
     }
 
     public String validateSendMessage(String userId, ChatMessage.MsgBody msgBody) {
-        RiskUserControl sendMute = riskControlCacheService.findActiveUserControl(userId, RiskConstant.USER_CONTROL_SEND_MUTE, LoginConstant.LOGIN_SCOPE_ALL);
+        RiskUserControl sendMute = riskControlCacheService.findActiveUserControl(userId, UserControlType.SEND_MUTE, LoginScope.ALL);
         if (sendMute != null) {
             return StringUtils.defaultIfBlank(sendMute.getReason(), "当前账号已被禁言");
         }
@@ -281,11 +286,11 @@ public class RiskControlService {
             if (StringUtils.isBlank(groupId)) {
                 return null;
             }
-            RiskGroupMute groupAll = riskControlCacheService.findActiveGroupMute(groupId, null, RiskConstant.GROUP_MUTE_SCOPE_ALL);
+            RiskGroupMute groupAll = riskControlCacheService.findActiveGroupMute(groupId, null, GroupMuteScope.GROUP_ALL);
             if (groupAll != null) {
                 return StringUtils.defaultIfBlank(groupAll.getReason(), "当前群已开启全员禁言");
             }
-            RiskGroupMute userMute = riskControlCacheService.findActiveGroupMute(groupId, userId, RiskConstant.GROUP_MUTE_SCOPE_USER);
+            RiskGroupMute userMute = riskControlCacheService.findActiveGroupMute(groupId, userId, GroupMuteScope.USER);
             if (userMute != null) {
                 return StringUtils.defaultIfBlank(userMute.getReason(), "你已被该群禁言");
             }
@@ -301,11 +306,11 @@ public class RiskControlService {
         return null;
     }
 
-    private void createLoginAlert(ImUser user, String clientType, String ip, String userAgent, String alertType, String alertLevel, String detail) {
-        createLoginAlert(user, user == null ? null : user.getUserNum(), user == null ? null : user.getUsername(), clientType, ip, userAgent, alertType, alertLevel, detail);
+    private void createLoginAlert(ImUser user, String clientType, String ip, String userAgent, LoginAlertType alertType, String detail) {
+        createLoginAlert(user, user == null ? null : user.getUserNum(), user == null ? null : user.getUsername(), clientType, ip, userAgent, alertType, detail);
     }
 
-    private void createLoginAlert(ImUser user, String userNum, String username, String clientType, String ip, String userAgent, String alertType, String alertLevel, String detail) {
+    private void createLoginAlert(ImUser user, String userNum, String username, String clientType, String ip, String userAgent, LoginAlertType alertType, String detail) {
         RiskLoginAlert entity = new RiskLoginAlert();
         entity.setId(StringUtil.uuid32());
         entity.setUserId(user == null ? null : user.getId());
@@ -314,23 +319,21 @@ public class RiskControlService {
         entity.setClientType(clientType);
         entity.setIp(ip);
         entity.setUserAgent(userAgent);
-        entity.setAlertType(alertType);
-        entity.setAlertLevel(alertLevel);
+        entity.setAlertType(alertType.name());
+        entity.setAlertLevel(alertType.level());
         entity.setDetail(detail);
         entity.setHandledStatus((byte) 0);
         entity.setIsDeleted(false);
         riskLoginAlertService.save(entity);
     }
 
-    private boolean hasDifferentClientOnline(String userId, String clientType, boolean adminScope) {
-        String setKey = (adminScope ? LoginConstant.ADMIN_USER_TOKEN_PREFIX : LoginConstant.USER_TOKEN_PREFIX) + userId;
-        String tokenPrefix = adminScope ? LoginConstant.ADMIN_TOKEN_PREFIX : LoginConstant.TOKEN_PREFIX;
-        Set<String> tokens = redisTemplate.opsForSet().members(setKey);
+    private boolean hasDifferentClientOnline(String userId, String clientType, SessionSource source) {
+        Set<String> tokens = redisTemplate.opsForSet().members(source.userTokensKey(userId));
         if (tokens == null || tokens.isEmpty()) {
             return false;
         }
         for (String token : tokens) {
-            String currentType = (String) redisTemplate.opsForHash().get(tokenPrefix + token, LoginConstant.TOKEN_INFO_CLIENT_TYPE);
+            String currentType = (String) redisTemplate.opsForHash().get(source.tokenKey(token), SessionField.CLIENT_TYPE.key());
             if (StringUtils.isNotBlank(currentType) && !StringUtils.equals(currentType, clientType)) {
                 return true;
             }
@@ -338,10 +341,10 @@ public class RiskControlService {
         return false;
     }
 
-    private void closeUserControls(String userId, String controlType, String scope) {
+    private void closeUserControls(String userId, UserControlType controlType, String scope) {
         List<RiskUserControl> items = riskUserControlService.list(new LambdaQueryWrapper<RiskUserControl>()
                 .eq(RiskUserControl::getUserId, userId)
-                .eq(RiskUserControl::getControlType, controlType)
+                .eq(RiskUserControl::getControlType, controlType.name())
                 .eq(RiskUserControl::getScope, scope)
                 .eq(RiskUserControl::getStatus, (byte) 1)
                 .eq(RiskUserControl::getIsDeleted, false));
@@ -351,10 +354,10 @@ public class RiskControlService {
         }
     }
 
-    private void closeGroupMutes(String groupId, String userId, String muteScope) {
+    private void closeGroupMutes(String groupId, String userId, GroupMuteScope muteScope) {
         List<RiskGroupMute> items = riskGroupMuteService.list(new LambdaQueryWrapper<RiskGroupMute>()
                 .eq(RiskGroupMute::getGroupId, groupId)
-                .eq(RiskGroupMute::getMuteScope, muteScope)
+                .eq(RiskGroupMute::getMuteScope, muteScope.name())
                 .eq(userId != null, RiskGroupMute::getUserId, userId)
                 .eq(RiskGroupMute::getStatus, (byte) 1)
                 .eq(RiskGroupMute::getIsDeleted, false));
@@ -481,5 +484,4 @@ public class RiskControlService {
         return operator == null ? null : operator.getUsername();
     }
 }
-
 

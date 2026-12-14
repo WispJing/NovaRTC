@@ -1,7 +1,8 @@
 package io.github.xiaotang.novartc.server.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import io.github.xiaotang.novartc.common.constant.LoginConstant;
+import io.github.xiaotang.novartc.common.enums.SessionField;
+import io.github.xiaotang.novartc.common.enums.SessionSource;
 import io.github.xiaotang.novartc.common.exception.BusinessException;
 import io.github.xiaotang.novartc.common.result.ResultCode;
 import io.github.xiaotang.novartc.common.util.JwtUtil;
@@ -25,17 +26,18 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 
 @Service
 @RequiredArgsConstructor
 public class AdminAuthService {
+    private final String defaultClientType = "admin-web";
     private final StringRedisTemplate redisTemplate;
     private final IImUserService imUserService;
     private final IAdminLoginLogService adminLoginLogService;
     private final AdminPermissionService adminPermissionService;
     private final RiskControlService riskControlService;
     private final MinioUrlResolver minioUrlResolver;
+    private final JwtUtil jwtUtil;
 
     public AdminLoginVO login(AdminLoginRequest request, HttpServletRequest httpRequest) {
         String clientType = request == null ? null : request.getClientType();
@@ -56,25 +58,25 @@ public class AdminAuthService {
             throw new BusinessException(ResultCode.FORBIDDEN);
         }
 
-        String finalClientType = StringUtils.defaultIfBlank(clientType, LoginConstant.DEFAULT_ADMIN_CLIENT_TYPE);
+        String finalClientType = StringUtils.defaultIfBlank(clientType, defaultClientType);
         try {
-            riskControlService.assertLoginAllowed(user, LoginConstant.LOGIN_SCOPE_ADMIN, finalClientType, ip, userAgent);
+            riskControlService.assertLoginAllowed(user, SessionSource.ADMIN, finalClientType, ip, userAgent);
         } catch (BusinessException ex) {
             saveLoginLog(user, user.getUserNum(), user.getUsername(), finalClientType, null, (byte) 0, ex.getMessage(), httpRequest);
             throw ex;
         }
 
-        String token = JwtUtil.generateToken(user.getId(), Map.of("loginType", LoginConstant.LOGIN_TYPE_ADMIN, "clientType", finalClientType));
+        String token = jwtUtil.generateToken(user.getId(), Map.of("loginType", SessionSource.ADMIN.name(), "clientType", finalClientType));
         kickByClientType(user.getId(), finalClientType);
 
-        String tokenKey = LoginConstant.ADMIN_TOKEN_PREFIX + token;
+        String tokenKey = SessionSource.ADMIN.tokenKey(token);
         Map<String, String> tokenInfo = new HashMap<>();
-        tokenInfo.put(LoginConstant.TOKEN_INFO_USER_ID, user.getId());
-        tokenInfo.put(LoginConstant.TOKEN_INFO_CLIENT_TYPE, finalClientType);
-        tokenInfo.put(LoginConstant.TOKEN_INFO_LOGIN_TIME, String.valueOf(System.currentTimeMillis()));
+        tokenInfo.put(SessionField.USER_ID.key(), user.getId());
+        tokenInfo.put(SessionField.CLIENT_TYPE.key(), finalClientType);
+        tokenInfo.put(SessionField.LOGIN_TIME.key(), String.valueOf(System.currentTimeMillis()));
         redisTemplate.opsForHash().putAll(tokenKey, tokenInfo);
-        redisTemplate.expire(tokenKey, LoginConstant.ADMIN_TOKEN_TTL, TimeUnit.SECONDS);
-        redisTemplate.opsForSet().add(LoginConstant.ADMIN_USER_TOKEN_PREFIX + user.getId(), token);
+        redisTemplate.expire(tokenKey, SessionSource.ADMIN.ttl());
+        redisTemplate.opsForSet().add(SessionSource.ADMIN.userTokensKey(user.getId()), token);
 
         saveLoginLog(user, user.getUserNum(), user.getUsername(), finalClientType, token, (byte) 1, null, httpRequest);
         return buildLoginVO(user, token);
@@ -89,15 +91,15 @@ public class AdminAuthService {
     }
 
     public String checkAndRefresh(String token) {
-        if (!JwtUtil.validate(token)) {
+        if (!jwtUtil.validate(token)) {
             throw new RuntimeException("令牌无效");
         }
-        String tokenKey = LoginConstant.ADMIN_TOKEN_PREFIX + token;
-        String userId = (String) redisTemplate.opsForHash().get(tokenKey, LoginConstant.TOKEN_INFO_USER_ID);
+        String tokenKey = SessionSource.ADMIN.tokenKey(token);
+        String userId = (String) redisTemplate.opsForHash().get(tokenKey, SessionField.USER_ID.key());
         if (StringUtils.isBlank(userId)) {
             throw new RuntimeException("令牌已过期");
         }
-        redisTemplate.expire(tokenKey, LoginConstant.ADMIN_TOKEN_TTL, TimeUnit.SECONDS);
+        redisTemplate.expire(tokenKey, SessionSource.ADMIN.ttl());
         return userId;
     }
 
@@ -117,7 +119,7 @@ public class AdminAuthService {
     }
 
     public Set<String> getActiveTokens(String userId) {
-        Set<String> tokens = redisTemplate.opsForSet().members(LoginConstant.ADMIN_USER_TOKEN_PREFIX + userId);
+        Set<String> tokens = redisTemplate.opsForSet().members(SessionSource.ADMIN.userTokensKey(userId));
         return tokens == null ? Set.of() : tokens;
     }
 
@@ -133,8 +135,8 @@ public class AdminAuthService {
         }
         Set<String> tokens = getActiveTokens(userId);
         for (String token : tokens) {
-            String tokenKey = LoginConstant.ADMIN_TOKEN_PREFIX + token;
-            String type = (String) redisTemplate.opsForHash().get(tokenKey, LoginConstant.TOKEN_INFO_CLIENT_TYPE);
+            String tokenKey = SessionSource.ADMIN.tokenKey(token);
+            String type = (String) redisTemplate.opsForHash().get(tokenKey, SessionField.CLIENT_TYPE.key());
             if (clientType.equals(type)) {
                 invalidateToken(token, (byte) 2, null);
             }
@@ -146,7 +148,7 @@ public class AdminAuthService {
         for (String token : getActiveTokens(userId)) {
             invalidateToken(token, (byte) 2, null);
         }
-        redisTemplate.delete(LoginConstant.ADMIN_USER_TOKEN_PREFIX + userId);
+        redisTemplate.delete(SessionSource.ADMIN.userTokensKey(userId));
     }
 
     private AdminLoginVO buildLoginVO(ImUser user, String token) {
@@ -165,11 +167,11 @@ public class AdminAuthService {
         if (StringUtils.isBlank(token)) {
             return;
         }
-        String tokenKey = LoginConstant.ADMIN_TOKEN_PREFIX + token;
-        String userId = (String) redisTemplate.opsForHash().get(tokenKey, LoginConstant.TOKEN_INFO_USER_ID);
+        String tokenKey = SessionSource.ADMIN.tokenKey(token);
+        String userId = (String) redisTemplate.opsForHash().get(tokenKey, SessionField.USER_ID.key());
         if (StringUtils.isNotBlank(userId)) {
             redisTemplate.delete(tokenKey);
-            redisTemplate.opsForSet().remove(LoginConstant.ADMIN_USER_TOKEN_PREFIX + userId, token);
+            redisTemplate.opsForSet().remove(SessionSource.ADMIN.userTokensKey(userId), token);
         }
         AdminLoginLog log = adminLoginLogService.getOne(new LambdaQueryWrapper<AdminLoginLog>()
                 .eq(AdminLoginLog::getToken, token)
@@ -196,8 +198,8 @@ public class AdminAuthService {
         log.setUserId(user == null ? null : user.getId());
         log.setUserNum(user == null ? userNum : user.getUserNum());
         log.setUsername(user == null ? username : user.getUsername());
-        log.setLoginType(LoginConstant.LOGIN_TYPE_ADMIN);
-        log.setClientType(StringUtils.defaultIfBlank(clientType, LoginConstant.DEFAULT_ADMIN_CLIENT_TYPE));
+        log.setLoginType(SessionSource.ADMIN.name());
+        log.setClientType(StringUtils.defaultIfBlank(clientType, defaultClientType));
         log.setToken(token);
         log.setLoginTime(Instant.now());
         log.setStatus(status);

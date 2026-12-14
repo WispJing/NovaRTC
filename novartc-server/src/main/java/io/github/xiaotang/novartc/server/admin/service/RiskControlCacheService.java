@@ -2,8 +2,9 @@ package io.github.xiaotang.novartc.server.admin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
-import io.github.xiaotang.novartc.common.constant.LoginConstant;
-import io.github.xiaotang.novartc.common.constant.RiskConstant;
+import io.github.xiaotang.novartc.common.enums.GroupMuteScope;
+import io.github.xiaotang.novartc.common.enums.LoginScope;
+import io.github.xiaotang.novartc.common.enums.UserControlType;
 import io.github.xiaotang.novartc.common.util.JacksonUtil;
 import io.github.xiaotang.novartc.server.entity.mysql.RiskBlacklist;
 import io.github.xiaotang.novartc.server.entity.mysql.RiskGroupMute;
@@ -33,6 +34,7 @@ import java.util.stream.Collectors;
 public class RiskControlCacheService {
     private static final Logger logger = LoggerFactory.getLogger(RiskControlCacheService.class);
 
+    private final String redisPrefix = "risk:";
     private final StringRedisTemplate redisTemplate;
     private final IRiskUserControlService riskUserControlService;
     private final IRiskGroupMuteService riskGroupMuteService;
@@ -81,12 +83,12 @@ public class RiskControlCacheService {
         clearGroupMuteCache(groupId);
 
         List<RiskGroupMute> groupAllMutes = items.stream()
-                .filter(item -> StringUtils.equals(item.getMuteScope(), RiskConstant.GROUP_MUTE_SCOPE_ALL))
+                .filter(item -> GroupMuteScope.GROUP_ALL.name().equals(item.getMuteScope()))
                 .toList();
         writeJson(buildGroupAllMuteKey(groupId), groupAllMutes);
 
         Map<String, List<RiskGroupMute>> userMuteMap = items.stream()
-                .filter(item -> StringUtils.equals(item.getMuteScope(), RiskConstant.GROUP_MUTE_SCOPE_USER) && StringUtils.isNotBlank(item.getUserId()))
+                .filter(item -> GroupMuteScope.USER.name().equals(item.getMuteScope()) && StringUtils.isNotBlank(item.getUserId()))
                 .collect(Collectors.groupingBy(RiskGroupMute::getUserId, LinkedHashMap::new, Collectors.toCollection(ArrayList::new)));
 
         userMuteMap.forEach((userId, userMutes) -> {
@@ -107,26 +109,25 @@ public class RiskControlCacheService {
                 .collect(Collectors.toCollection(LinkedHashSet::new)));
     }
 
-    public RiskUserControl findActiveUserControl(String userId, String controlType, String scope) {
+    public RiskUserControl findActiveUserControl(String userId, UserControlType controlType, LoginScope scope) {
         if (StringUtils.isBlank(userId)) {
             return null;
         }
-        List<String> scopes = LoginConstant.LOGIN_SCOPE_ALL.equals(scope) ? List.of(LoginConstant.LOGIN_SCOPE_ALL) : List.of(scope, LoginConstant.LOGIN_SCOPE_ALL);
         return loadJsonList(buildUserControlKey(userId), new TypeReference<List<RiskUserControl>>() {
                 }, () -> refreshUserControlCache(userId))
                 .stream()
-                .filter(item -> StringUtils.equals(item.getControlType(), controlType))
-                .filter(item -> scopes.contains(item.getScope()))
+                .filter(item -> controlType.name().equals(item.getControlType()))
+                .filter(item -> scope.matches(item.getScope()))
                 .filter(this::isActive)
                 .findFirst()
                 .orElse(null);
     }
 
-    public RiskGroupMute findActiveGroupMute(String groupId, String userId, String muteScope) {
-        if (StringUtils.isBlank(groupId) || StringUtils.isBlank(muteScope)) {
+    public RiskGroupMute findActiveGroupMute(String groupId, String userId, GroupMuteScope muteScope) {
+        if (StringUtils.isBlank(groupId) || muteScope == null) {
             return null;
         }
-        if (StringUtils.equals(muteScope, RiskConstant.GROUP_MUTE_SCOPE_ALL)) {
+        if (muteScope == GroupMuteScope.GROUP_ALL) {
             return loadJsonList(buildGroupAllMuteKey(groupId), new TypeReference<List<RiskGroupMute>>() {
                     }, () -> refreshGroupMuteCache(groupId))
                     .stream()
@@ -263,35 +264,34 @@ public class RiskControlCacheService {
     }
 
     private void clearAllRiskCaches() {
-        Set<String> keys = redisTemplate.keys(RiskConstant.REDIS_PREFIX + "*");
+        Set<String> keys = redisTemplate.keys(redisPrefix + "*");
         if (keys != null && !keys.isEmpty()) {
             redisTemplate.delete(keys);
         }
     }
 
     private String buildUserControlKey(String userId) {
-        return RiskConstant.USER_CONTROL_PREFIX + userId;
+        return redisPrefix + "user:controls:" + userId;
     }
 
     private String buildGroupAllMuteKey(String groupId) {
-        return RiskConstant.GROUP_ALL_MUTE_PREFIX + groupId;
+        return redisPrefix + "group:mutes:all:" + groupId;
     }
 
     private String buildGroupUserMuteKey(String groupId, String userId) {
-        return RiskConstant.GROUP_USER_MUTE_PREFIX + groupId + ":" + userId;
+        return redisPrefix + "group:mutes:user:" + groupId + ":" + userId;
     }
 
     private String buildGroupMuteIndexKey(String groupId) {
-        return RiskConstant.GROUP_USER_MUTE_INDEX_PREFIX + groupId;
+        return redisPrefix + "group:mutes:index:" + groupId;
     }
 
     private String buildBlacklistKey(String ownerUserId) {
-        return RiskConstant.BLACKLIST_PREFIX + ownerUserId;
+        return redisPrefix + "blacklist:" + ownerUserId;
     }
 
     private String buildLoadedKey(String key) {
         return key + ":loaded";
     }
 }
-
 

@@ -26,8 +26,6 @@ import org.springframework.stereotype.Component;
 @ChannelHandler.Sharable
 @RequiredArgsConstructor
 public class ProtocolDetectHandler extends ChannelInboundHandlerAdapter {
-    private static final short MAGIC = (short) 0xCAFE;
-
     private final HeartbeatHandler heartbeatHandler;
     private final UserAuthHandler userAuthHandler;
     private final MessageHandler messageHandler;
@@ -87,7 +85,7 @@ public class ProtocolDetectHandler extends ChannelInboundHandlerAdapter {
         }
 
         short magic = buf.getShort(0);
-        return magic == MAGIC;
+        return TcpMagicDecoder.matchesMagic(magic);
     }
 
     /**

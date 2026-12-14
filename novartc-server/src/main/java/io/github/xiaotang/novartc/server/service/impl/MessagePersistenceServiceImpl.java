@@ -39,11 +39,17 @@ import java.util.regex.Pattern;
 @Service
 @RequiredArgsConstructor
 public class MessagePersistenceServiceImpl implements MessagePersistenceService {
-    // 与编辑器 JS 的 \s 一致，包括 BOM、不包括 NEL。
-    private static final String MENTION_SPACE = "\\s\\p{Z}\\uFEFF";
-    private static final Pattern MENTION_NAME_SPACE = Pattern.compile("[" + MENTION_SPACE + "]+");
-    private static final Pattern MENTION_END = Pattern.compile("[" + MENTION_SPACE + "\\p{P}\\p{S}]");
-    private static final String ALL_MENTION_TEXT = "@所有人";
+    private static final Pattern MENTION_NAME_SPACE;
+    private static final Pattern MENTION_END;
+
+    static {
+        // 与编辑器 JS 的 \s 一致，包括 BOM、不包括 NEL。
+        String mentionSpace = "\\s\\p{Z}\\uFEFF";
+        MENTION_NAME_SPACE = Pattern.compile("[" + mentionSpace + "]+");
+        MENTION_END = Pattern.compile("[" + mentionSpace + "\\p{P}\\p{S}]");
+    }
+
+    private final String allMentionText = "@所有人";
 
     private final IMMessageRepository imMessageRepository;
     private final ChatSeqService chatSeqService;
@@ -341,7 +347,7 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
             }
             if (span.getAll()) {
                 if (!message.getMentionAll() || !span.getUserId().isEmpty()
-                        || length != ALL_MENTION_TEXT.length() || !text.startsWith(ALL_MENTION_TEXT, start)) {
+                        || length != allMentionText.length() || !text.startsWith(allMentionText, start)) {
                     throw new ApplicationException("提及片段无效");
                 }
                 hasAllSpan = true;

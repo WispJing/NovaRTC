@@ -22,8 +22,6 @@ import java.util.regex.Pattern;
 public class MessageIdGeneratorConfig {
     private static final Logger log = LoggerFactory.getLogger(MessageIdGeneratorConfig.class);
     private static final Pattern TRAILING_NUMBER_PATTERN = Pattern.compile("(\\d+)$");
-    private static final long MAX_NODE_ID = 1023L;
-    private static final long WORKER_ID_MOD = 32L;
 
     private final IMConfigProperties imConfigProperties;
     private final InstanceIdProvider instanceIdProvider;
@@ -45,22 +43,24 @@ public class MessageIdGeneratorConfig {
 
     private SnowflakeNodeId resolveNodeId(String instanceId) {
         long podNodeId = resolveRawNodeId(instanceId);
-        long datacenterId = podNodeId / WORKER_ID_MOD;
-        long workerId = podNodeId % WORKER_ID_MOD;
+        long workerIdCapacity = MessageIdUtil.workerIdCapacity();
+        long datacenterId = podNodeId / workerIdCapacity;
+        long workerId = podNodeId % workerIdCapacity;
         return new SnowflakeNodeId(datacenterId, workerId);
     }
 
     private long resolveRawNodeId(String instanceId) {
         long extractedOrdinal = extractOrdinal(instanceId);
-        if (extractedOrdinal >= 0 && extractedOrdinal <= MAX_NODE_ID) {
+        long maxNodeId = MessageIdUtil.maxNodeId();
+        if (extractedOrdinal >= 0 && extractedOrdinal <= maxNodeId) {
             return extractedOrdinal;
         }
 
-        long hashedNodeId = Math.floorMod(instanceId == null ? 0 : instanceId.hashCode(), MAX_NODE_ID + 1);
-        if (extractedOrdinal > MAX_NODE_ID) {
+        long hashedNodeId = Math.floorMod(instanceId == null ? 0 : instanceId.hashCode(), maxNodeId + 1);
+        if (extractedOrdinal > maxNodeId) {
             log.warn(
                     "实例标识解析出的序号超出雪花节点上限，改用哈希节点参数: extractedOrdinal={}, instanceId={}, maxNodeId={}, hashedNodeId={}",
-                    extractedOrdinal, instanceId, MAX_NODE_ID, hashedNodeId);
+                    extractedOrdinal, instanceId, maxNodeId, hashedNodeId);
         } else {
             log.warn("无法从实例标识解析有序编号，改用哈希节点参数: instanceId={}, hashedNodeId={}", instanceId, hashedNodeId);
         }

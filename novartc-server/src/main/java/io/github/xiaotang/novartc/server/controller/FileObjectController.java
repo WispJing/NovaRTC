@@ -39,7 +39,7 @@ public class FileObjectController {
     private static final Logger logger = LoggerFactory.getLogger(FileObjectController.class);
 
     /** 代理路径中切分桶名与对象 key 的分隔符 */
-    private static final String OBJECT_PATH = "/object/";
+    private final String objectPath = "/object/";
 
     private final MinioProperties minioProperties;
     private final MinioUtil minioUtil;
@@ -135,11 +135,11 @@ public class FileObjectController {
         if (StringUtils.isNotEmpty(contextPath) && uri.startsWith(contextPath)) {
             uri = uri.substring(contextPath.length());
         }
-        int index = uri.indexOf(OBJECT_PATH);
+        int index = uri.indexOf(objectPath);
         if (index < 0) {
             return null;
         }
-        String raw = uri.substring(index + OBJECT_PATH.length());
+        String raw = uri.substring(index + objectPath.length());
         if (StringUtils.isBlank(raw)) {
             return null;
         }

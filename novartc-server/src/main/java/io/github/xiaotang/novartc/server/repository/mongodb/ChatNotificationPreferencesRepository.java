@@ -15,7 +15,7 @@ import java.util.Set;
 @Repository
 @RequiredArgsConstructor
 public class ChatNotificationPreferencesRepository {
-    private static final String MUTED_CHAT_IDS = "mutedChatIds";
+    private final String mutedChatIdsField = "mutedChatIds";
 
     private final MongoTemplate mongoTemplate;
 
@@ -25,8 +25,8 @@ public class ChatNotificationPreferencesRepository {
 
     public boolean setMuted(String userId, String chatId, boolean muted) {
         Query query = Query.query(Criteria.where("_id").is(userId));
-        Update update = muted ? new Update().addToSet(MUTED_CHAT_IDS, chatId)
-                : new Update().pull(MUTED_CHAT_IDS, chatId);
+        Update update = muted ? new Update().addToSet(mutedChatIdsField, chatId)
+                : new Update().pull(mutedChatIdsField, chatId);
         ChatNotificationPreferences preferences = mongoTemplate.findAndModify(query, update,
                 FindAndModifyOptions.options().upsert(muted).returnNew(true), ChatNotificationPreferences.class);
         return mutedChatIds(preferences).contains(chatId);

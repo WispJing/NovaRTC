@@ -23,6 +23,9 @@ public class JobMqProperties {
      */
     private String topic = "novartc-job-topic";
 
+    /** 任务执行通知同步发送超时（毫秒）。 */
+    private long sendTimeoutMs = 3000L;
+
     /**
      * 执行结果回传 topic（NovaRTC 服务 -> 调度平台）
      */

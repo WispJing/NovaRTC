@@ -13,7 +13,9 @@ import java.util.List;
  * @description 去掉Magic
  */
 public class TcpMagicDecoder extends ByteToMessageDecoder {
-    private static final short MAGIC = (short) 0xCAFE;
+    static boolean matchesMagic(short magic) {
+        return magic == (short) 0xCAFE;
+    }
 
     @Override
     protected void decode(ChannelHandlerContext ctx, ByteBuf in, List<Object> out) {
@@ -24,7 +26,7 @@ public class TcpMagicDecoder extends ByteToMessageDecoder {
 
         short magic = in.readShort();
 
-        if (magic != MAGIC) {
+        if (!matchesMagic(magic)) {
             ctx.close();
             return;
         }
