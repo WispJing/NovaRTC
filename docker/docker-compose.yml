@@ -111,8 +111,15 @@ services:
       - elasticsearch
 
   mysql:
-    image: im-mysql:8.0          # 使用 MySQL 8.0 最新版本（docker tag mysql:8.0 im-mysql:8.0），也可指定具体版本如 mysql:8.0.36
+    image: mysql:8.4.13.1       # MySQL 8.4 LTS 官方镜像
     container_name: mysql
+    # Windows 挂载的文件可能对所有用户可写，MySQL 会忽略它；复制后固定权限。
+    command:
+      - bash
+      - -ec
+      - |
+        install -m 0644 /tmp/novartc.cnf /etc/mysql/conf.d/my.cnf
+        exec docker-entrypoint.sh mysqld
     ports:
       - "3307:3306"           # 映射主机 3306 端口，如主机已占用可改为其他端口（例如 3307:3306）
     networks:
@@ -122,7 +129,7 @@ services:
       TZ: UTC                # 时区设置
     volumes:
       - ./mysql/data:/var/lib/mysql                # 数据持久化目录
-      # - ./mysql/conf/my.cnf:/etc/mysql/conf.d/my.cnf:ro   # 挂载自定义配置文件（只读）
+      - ./mysql/conf/my.cnf:/tmp/novartc.cnf:ro
       - ./mysql/logs:/var/log/mysql
     restart: unless-stopped
     # 可选健康检查（需要正确传入密码，可省略）
@@ -236,9 +243,9 @@ services:
       - namesrv
     restart: unless-stopped
 
-  # MinIO 对象存储
+  # SILO 对象存储（保留 MinIO 服务名和数据目录）
   minio:
-    image: minio/minio:latest
+    image: pgsty/silo:RELEASE.2026-12-07T07-00-00Z
     container_name: minio
     ports:
       - "9002:9000"    # S3 API，宿主机使用 9002

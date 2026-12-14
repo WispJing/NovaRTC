@@ -97,10 +97,9 @@ cd NovaRTC
 
 ### 2. Start local dependencies
 
-The Compose file uses a locally built MySQL image. Build it first, then start the infrastructure from the repository root:
+Compose uses the official MySQL 8.4 LTS image. Before upgrading an existing MySQL 8.0 instance, back up your data and check for accounts using `mysql_native_password`, which is disabled by default in 8.4. Start the infrastructure from the repository root:
 
 ```bash
-docker build -t im-mysql:8.0 docker/mysql
 docker compose -f docker/docker-compose.yml up -d
 ```
 

@@ -1,5 +1,5 @@
-# 基于官方 MySQL 8.0 镜像
-FROM mysql:8.0
+# 可选：将自定义配置打包到 MySQL 8.4 LTS 镜像中
+FROM mysql:8.4.13.1
 
 # 将本地的 my.cnf 复制到镜像内的 conf.d 目录
 # 注意：COPY 会自动保留文件权限，但建议显式设置

@@ -97,10 +97,9 @@ cd NovaRTC
 
 ### 2. 启动本地依赖
 
-Compose 配置使用本地构建的 MySQL 镜像。请先在仓库根目录构建该镜像，再启动基础设施：
+Compose 直接使用 MySQL 8.4 LTS 官方镜像。若已有 MySQL 8.0 数据，请在升级前备份并检查[账号兼容性](docker/mysql/readme.md)。在仓库根目录启动基础设施：
 
 ```bash
-docker build -t im-mysql:8.0 docker/mysql
 docker compose -f docker/docker-compose.yml up -d
 ```
 
