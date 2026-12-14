@@ -17,7 +17,6 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -43,7 +42,6 @@ public class HermesAccessService {
     private final ImGroupMemberMapper members;
     private final ImUserMapper users;
     private final MongoTemplate mongo;
-    private final JdbcTemplate jdbc;
 
     /** 运行时有效策略；停用、未授权、群不存在均返回 null。 */
     public GroupPolicy policy(String chatId) {
@@ -128,10 +126,7 @@ public class HermesAccessService {
         if (userId == null || userId.isBlank()) throw new BusinessException(ResultCode.UNAUTHORIZED);
         ImUser user = users.selectById(userId);
         if (user == null || !Boolean.FALSE.equals(user.getIsDeleted())) throw new BusinessException(ResultCode.FORBIDDEN);
-        Integer managers = jdbc.queryForObject("SELECT COUNT(*) FROM im_group_member m JOIN im_group_chat g ON g.id=m.group_id "
-                        + "WHERE g.chat_id=? AND g.is_deleted=0 AND m.user_id=? AND m.is_deleted=0 "
-                        + "AND m.member_role IN ('OWNER','ADMIN')", Integer.class, chatId, userId);
-        if (managers != null && managers > 0) return;
+        if (members.isChatManager(chatId, userId)) return;
         requireManager(chatId, userId);
     }
 

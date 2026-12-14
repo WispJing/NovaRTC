@@ -14,7 +14,6 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
 import org.mockito.ArgumentCaptor;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -26,8 +25,7 @@ class HermesAccessServiceTest {
     private final ImGroupMemberMapper members = mock(ImGroupMemberMapper.class);
     private final ImUserMapper users = mock(ImUserMapper.class);
     private final MongoTemplate mongo = mock(MongoTemplate.class);
-    private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    private final HermesAccessService access = new HermesAccessService(properties, groups, members, users, mongo, jdbc);
+    private final HermesAccessService access = new HermesAccessService(properties, groups, members, users, mongo);
 
     @BeforeEach
     void setup() {
@@ -42,7 +40,7 @@ class HermesAccessServiceTest {
 
     @Test
     void groupManagerMayChangeOnlyEnabledButNotManageMemory() {
-        when(jdbc.queryForObject(anyString(), eq(Integer.class), eq("chat"), eq("user"))).thenReturn(1);
+        when(members.isChatManager("chat", "user")).thenReturn(true);
         assertDoesNotThrow(() -> access.requirePolicyManager("chat", "user", new GroupUpdate(true, null, null, null, null)));
         assertThrows(BusinessException.class, () -> access.requirePolicyManager("chat", "user", new GroupUpdate(true, false, null, null, null)));
         assertThrows(BusinessException.class, () -> access.requireManager("chat", "user"));
@@ -50,7 +48,7 @@ class HermesAccessServiceTest {
 
     @Test
     void ordinaryMemberCannotChangeEnabled() {
-        when(jdbc.queryForObject(anyString(), eq(Integer.class), eq("chat"), eq("user"))).thenReturn(0);
+        when(members.isChatManager("chat", "user")).thenReturn(false);
         assertThrows(BusinessException.class, () -> access.requirePolicyManager("chat", "user", new GroupUpdate(true, null, null, null, null)));
     }
 

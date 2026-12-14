@@ -24,7 +24,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.List;
 import java.util.Map;
@@ -37,15 +36,18 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class GroupManagementServiceTest {
-    private JdbcTemplate jdbc;
+    private ImGroupChatMapper groups;
+    private ImGroupMemberMapper members;
     private MessagePersistenceService persistence;
     private GroupManagementService service;
 
     @BeforeEach
     void setUp() {
-        jdbc = mock(JdbcTemplate.class);
+        groups = mock(ImGroupChatMapper.class);
+        members = mock(ImGroupMemberMapper.class);
         persistence = mock(MessagePersistenceService.class);
-        service = new GroupManagementService(jdbc, mock(UserRelationCacheService.class), mock(MinioUrlResolver.class),
+        service = new GroupManagementService(groups, members, mock(ImUserMapper.class),
+                mock(UserRelationCacheService.class), mock(MinioUrlResolver.class),
                 persistence, mock(RealtimeEventService.class), mock(GroupPresenceService.class));
     }
 
@@ -58,44 +60,44 @@ class GroupManagementServiceTest {
 
     @Test
     void ordinaryMemberCannotChangeAnnouncement() {
-        when(jdbc.queryForList(contains("FOR UPDATE"), eq(String.class), eq("group"))).thenReturn(List.of("group"));
-        when(jdbc.queryForList(contains("SELECT member_role"), eq(String.class), eq("group"), eq("member"))).thenReturn(List.of("MEMBER"));
+        when(groups.lockGroup("group")).thenReturn("group");
+        when(members.selectActiveRole("group", "member")).thenReturn("MEMBER");
         Request request = new Request(); request.setGroupId("group"); request.setAnnouncement("notice");
         assertThrows(ApplicationException.class, () -> service.change("member", request, "announcement"));
-        verify(jdbc, never()).update(anyString(), any(), any());
+        verify(groups, never()).updateAnnouncement(any(), any());
     }
 
     @Test
     void ownerCannotLeaveWithoutTransfer() {
-        when(jdbc.queryForList(contains("FOR UPDATE"), eq(String.class), eq("group"))).thenReturn(List.of("group"));
-        when(jdbc.queryForList(contains("SELECT member_role"), eq(String.class), eq("group"), eq("owner"))).thenReturn(List.of("OWNER"));
+        when(groups.lockGroup("group")).thenReturn("group");
+        when(members.selectActiveRole("group", "owner")).thenReturn("OWNER");
         Request request = new Request(); request.setGroupId("group");
         assertThrows(ApplicationException.class, () -> service.change("owner", request, "leave"));
     }
 
     @Test
     void administratorCannotMuteAnotherAdministrator() {
-        when(jdbc.queryForList(contains("FOR UPDATE"), eq(String.class), eq("group"))).thenReturn(List.of("group"));
-        when(jdbc.queryForList(contains("SELECT member_role"), eq(String.class), eq("group"), eq("admin"))).thenReturn(List.of("ADMIN"));
-        when(jdbc.queryForList(contains("SELECT member_role"), eq(String.class), eq("group"), eq("other"))).thenReturn(List.of("ADMIN"));
+        when(groups.lockGroup("group")).thenReturn("group");
+        when(members.selectActiveRole("group", "admin")).thenReturn("ADMIN");
+        when(members.selectActiveRole("group", "other")).thenReturn("ADMIN");
         Request request = new Request(); request.setGroupId("group"); request.setUserId("other");
         assertThrows(ApplicationException.class, () -> service.change("admin", request, "mute"));
-        verify(jdbc, never()).update(anyString(), any(), any(), any());
+        verify(members, never()).updateMuteUntil(any(), any(), any());
     }
 
     @Test
     void ownerCannotSetExpiredMute() {
-        when(jdbc.queryForList(contains("FOR UPDATE"), eq(String.class), eq("group"))).thenReturn(List.of("group"));
-        when(jdbc.queryForList(contains("SELECT member_role"), eq(String.class), eq("group"), eq("owner"))).thenReturn(List.of("OWNER"));
-        when(jdbc.queryForList(contains("SELECT member_role"), eq(String.class), eq("group"), eq("member"))).thenReturn(List.of("MEMBER"));
+        when(groups.lockGroup("group")).thenReturn("group");
+        when(members.selectActiveRole("group", "owner")).thenReturn("OWNER");
+        when(members.selectActiveRole("group", "member")).thenReturn("MEMBER");
         Request request = new Request(); request.setGroupId("group"); request.setUserId("member"); request.setMuteUntil("2000-01-01T00:00:00Z");
         assertThrows(ApplicationException.class, () -> service.change("owner", request, "mute"));
-        verify(jdbc, never()).update(anyString(), any(), any(), any());
+        verify(members, never()).updateMuteUntil(any(), any(), any());
     }
 
     @Test
     void mismatchedOrDissolvedGroupCannotBePersisted() {
-        when(jdbc.queryForList(contains("FOR UPDATE"), eq(String.class), eq("group"), eq("wrong-chat"))).thenReturn(List.of());
+        when(groups.lockGroupChat("group", "wrong-chat")).thenReturn(null);
         ChatMessage.MsgBody message = ChatMessage.MsgBody.newBuilder().setIsGroup(true)
                 .setGroupChatInfo(ChatMessage.GroupChatInfo.newBuilder().setGroupId("group").setChatId("wrong-chat")).build();
         assertThrows(ApplicationException.class, () -> service.persistGroupMessage(message, "sender"));
@@ -105,14 +107,12 @@ class GroupManagementServiceTest {
     @Nested
     class GroupMessageMentions {
         private final IMMessageRepository messages = mock(IMMessageRepository.class);
-        private final ImGroupMemberMapper members = mock(ImGroupMemberMapper.class);
         private MessagePersistenceServiceImpl storage;
 
         @BeforeEach
         void setUpPersistence() {
             // select(getUserId) 会在真实调用 mapper 前解析 MyBatis 实体元数据。
             TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "test"), ImGroupMember.class);
-            ImGroupChatMapper groups = mock(ImGroupChatMapper.class);
             ImGroupChat group = new ImGroupChat();
             group.setId("group");
             group.setChatId("chat");
@@ -122,7 +122,7 @@ class GroupManagementServiceTest {
             when(users.selectById("sender")).thenReturn(new ImUser());
             storage = new MessagePersistenceServiceImpl(messages, mock(ChatSeqService.class),
                     mock(MessageIdUtil.class), mock(MinioUrlResolver.class), mock(ImSingleChatMapper.class),
-                    groups, members, mock(ImFriendMapper.class), users, jdbc);
+                    groups, members, mock(ImFriendMapper.class), users);
         }
 
         @Test
@@ -151,8 +151,7 @@ class GroupManagementServiceTest {
 
         @Test
         void ordinaryMemberCannotMentionEveryone() {
-            when(jdbc.queryForList(contains("SELECT member_role"), eq(String.class), eq("group"), eq("sender")))
-                    .thenReturn(List.of("MEMBER"));
+            when(members.selectActiveRole("group", "sender")).thenReturn("MEMBER");
             ApplicationException error = assertThrows(ApplicationException.class,
                     () -> storage.persist(groupMessage().setMentionAll(true).build(), "sender"));
 
@@ -162,8 +161,7 @@ class GroupManagementServiceTest {
 
         @Test
         void administratorMentionEveryonePersistsSnapshotWithoutSender() {
-            when(jdbc.queryForList(contains("SELECT member_role"), eq(String.class), eq("group"), eq("sender")))
-                    .thenReturn(List.of("ADMIN"));
+            when(members.selectActiveRole("group", "sender")).thenReturn("ADMIN");
             when(members.selectList(any())).thenReturn(List.of(member("sender"), member("alice"), member("bob")));
             ChatMessage.MsgBody response = storage.persist(groupMessage().setMentionAll(true).build(), "sender");
 
@@ -180,8 +178,7 @@ class GroupManagementServiceTest {
 
         @Test
         void utf16SpansAreStoredWithTextAndImageAndReplayedUntilRecall() {
-            when(jdbc.queryForList(contains("SELECT member_role"), eq(String.class), eq("group"), eq("sender")))
-                    .thenReturn(List.of("ADMIN"));
+            when(members.selectActiveRole("group", "sender")).thenReturn("ADMIN");
             when(members.selectList(any())).thenReturn(List.of(member("sender"), member("alice"), member("bob")));
             String text = "😀@Alice Smith、@所有人";
             ChatMessage.MentionSpan alice = span(2, 12, "alice", false);
@@ -242,8 +239,7 @@ class GroupManagementServiceTest {
 
         @Test
         void allSpansRequireTheFixedTokenAndCannotUseExpandedRecipients() {
-            when(jdbc.queryForList(contains("SELECT member_role"), eq(String.class), eq("group"), eq("sender")))
-                    .thenReturn(List.of("ADMIN"));
+            when(members.selectActiveRole("group", "sender")).thenReturn("ADMIN");
             when(members.selectList(any())).thenReturn(List.of(member("bob")));
             ChatMessage.MsgBody.Builder message = groupMessage().setMentionAll(true)
                     .setTextContent(ChatMessage.TextContent.newBuilder().setText("@所有人 @Bob"));

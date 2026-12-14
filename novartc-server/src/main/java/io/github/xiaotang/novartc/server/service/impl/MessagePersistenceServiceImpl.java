@@ -23,7 +23,6 @@ import io.github.xiaotang.novartc.server.util.MinioUrlResolver;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -55,7 +54,6 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
     private final ImGroupMemberMapper groupMembers;
     private final ImFriendMapper friends;
     private final ImUserMapper users;
-    private final JdbcTemplate jdbc;
 
     /**
      * 持久化消息并返回补全消息编号、发送人等信息后的消息体。
@@ -286,10 +284,11 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
             throw new ApplicationException("提及的用户标识无效");
         }
         boolean mentionAll = message.getMentionAll();
-        if (mentionAll && jdbc.queryForList(
-                "SELECT member_role FROM im_group_member WHERE group_id=? AND user_id=? AND is_deleted=0",
-                String.class, groupId, userId).stream().noneMatch(role -> "OWNER".equals(role) || "ADMIN".equals(role))) {
-            throw new ApplicationException("仅群主或管理员可以提及所有人");
+        if (mentionAll) {
+            String role = groupMembers.selectActiveRole(groupId, userId);
+            if (!"OWNER".equals(role) && !"ADMIN".equals(role)) {
+                throw new ApplicationException("仅群主或管理员可以提及所有人");
+            }
         }
 
         LambdaQueryWrapper<ImGroupMember> query = new LambdaQueryWrapper<ImGroupMember>()
