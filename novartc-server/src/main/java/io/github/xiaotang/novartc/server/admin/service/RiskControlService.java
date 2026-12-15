@@ -63,7 +63,7 @@ public class RiskControlService {
         List<RiskUserControl> items = riskUserControlService.list(new LambdaQueryWrapper<RiskUserControl>()
                 .eq(RiskUserControl::getIsDeleted, false)
                 .orderByDesc(RiskUserControl::getCreatedAt));
-        Map<String, ImUser> userMap = getUserMap(items.stream().map(RiskUserControl::getUserId).filter(StringUtils::isNotBlank).collect(Collectors.toSet()));
+        Map<String, ImUser> userMap = imUserService.getActiveUserMap(items.stream().map(RiskUserControl::getUserId).filter(StringUtils::isNotBlank).collect(Collectors.toSet()));
         return items.stream().map(item -> toUserControlVO(item, userMap.get(item.getUserId()))).toList();
     }
 
@@ -125,7 +125,7 @@ public class RiskControlService {
         List<RiskGroupMute> items = riskGroupMuteService.list(new LambdaQueryWrapper<RiskGroupMute>()
                 .eq(RiskGroupMute::getIsDeleted, false)
                 .orderByDesc(RiskGroupMute::getCreatedAt));
-        Map<String, ImUser> userMap = getUserMap(items.stream().map(RiskGroupMute::getUserId).filter(StringUtils::isNotBlank).collect(Collectors.toSet()));
+        Map<String, ImUser> userMap = imUserService.getActiveUserMap(items.stream().map(RiskGroupMute::getUserId).filter(StringUtils::isNotBlank).collect(Collectors.toSet()));
         Map<String, ImGroupChat> groupMap = getGroupMap(items.stream().map(RiskGroupMute::getGroupId).filter(StringUtils::isNotBlank).collect(Collectors.toSet()));
         return items.stream().map(item -> toGroupMuteVO(item, groupMap.get(item.getGroupId()), userMap.get(item.getUserId()))).toList();
     }
@@ -189,7 +189,7 @@ public class RiskControlService {
             userIds.add(item.getOwnerUserId());
             userIds.add(item.getBlockedUserId());
         });
-        Map<String, ImUser> userMap = getUserMap(userIds);
+        Map<String, ImUser> userMap = imUserService.getActiveUserMap(userIds);
         return items.stream().map(item -> toBlacklistVO(item, userMap.get(item.getOwnerUserId()), userMap.get(item.getBlockedUserId()))).toList();
     }
 
@@ -385,14 +385,6 @@ public class RiskControlService {
         if (imGroupChatService.getById(groupId) == null) {
             throw new BusinessException(ResultCode.PARAM_ERROR);
         }
-    }
-
-    private Map<String, ImUser> getUserMap(Set<String> userIds) {
-        if (userIds == null || userIds.isEmpty()) {
-            return Map.of();
-        }
-        return imUserService.list(new LambdaQueryWrapper<ImUser>().in(ImUser::getId, userIds).eq(ImUser::getIsDeleted, false))
-                .stream().collect(Collectors.toMap(ImUser::getId, Function.identity()));
     }
 
     private Map<String, ImGroupChat> getGroupMap(Set<String> groupIds) {

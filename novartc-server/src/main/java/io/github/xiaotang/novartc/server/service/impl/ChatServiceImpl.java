@@ -25,6 +25,7 @@ import io.github.xiaotang.novartc.server.mapper.ImFileMapper;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.github.xiaotang.novartc.server.queue.ChatDispatchService;
 import io.github.xiaotang.novartc.server.queue.common.UserRouteService;
+import io.github.xiaotang.novartc.server.service.ChatHistoryAssembler;
 import io.github.xiaotang.novartc.server.service.ChatService;
 import io.github.xiaotang.novartc.server.service.IImGroupChatService;
 import io.github.xiaotang.novartc.server.service.IImGroupMemberService;
@@ -44,6 +45,7 @@ import org.springframework.stereotype.Service;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +73,7 @@ public class ChatServiceImpl implements ChatService {
     private final IImGroupMemberService imGroupMemberService;
     private final IMMessageRepository imMessageRepository;
     private final IMReadStatusRepository imReadStatusRepository;
+    private final ChatHistoryAssembler historyAssembler;
     private final UserRouteService userRouteService;
     private final ChatDispatchService chatDispatchService;
     private final ImFileMapper imFileMapper;
@@ -93,31 +96,15 @@ public class ChatServiceImpl implements ChatService {
     public List<ChatInfoVO> chatList() {
         String currentUserId = UserContextHolder.getUserId();
 
-        List<ImSingleChat> singleChats = imSingleChatService.list(
-                new LambdaQueryWrapper<ImSingleChat>()
-                        .eq(ImSingleChat::getIsDeleted, false)
-                        .and(w -> w.eq(ImSingleChat::getUser1Id, currentUserId)
-                                .or()
-                                .eq(ImSingleChat::getUser2Id, currentUserId))
-        );
-
+        List<ImSingleChat> singleChats = imSingleChatService.getByUserId(currentUserId);
         Set<String> targetUserIds = singleChats.stream()
-                .map(chat -> chat.getUser1Id().equals(currentUserId) ? chat.getUser2Id() : chat.getUser1Id())
+                .map(chat -> resolvePeerUserId(chat, currentUserId))
                 .collect(Collectors.toSet());
 
-        Map<String, ImUser> userMap = targetUserIds.isEmpty()
-                ? Map.of()
-                : imUserService.list(
-                new LambdaQueryWrapper<ImUser>()
-                        .in(ImUser::getId, targetUserIds)
-                        .eq(ImUser::getIsDeleted, false)
-        ).stream().collect(Collectors.toMap(ImUser::getId, Function.identity()));
-
-        List<ChatInfoVO> singleVos = singleChats.stream().map(chat -> {
-            String targetUserId = chat.getUser1Id().equals(currentUserId)
-                    ? chat.getUser2Id()
-                    : chat.getUser1Id();
-
+        Map<String, ImUser> userMap = imUserService.getActiveUserMap(targetUserIds);
+        List<ChatInfoVO> result = new ArrayList<>(singleChats.size());
+        for (ImSingleChat chat : singleChats) {
+            String targetUserId = resolvePeerUserId(chat, currentUserId);
             ImUser targetUser = userMap.get(targetUserId);
 
             ChatInfoVO vo = new ChatInfoVO();
@@ -135,10 +122,8 @@ public class ChatServiceImpl implements ChatService {
                 vo.setOnline(false);
             }
 
-            return vo;
-        }).toList();
-
-        List<ChatInfoVO> result = new ArrayList<>(singleVos);
+            result.add(vo);
+        }
 
         // 首次连接和重连一次性补齐本人发言权限，不需要逐群请求完整成员列表。
         var speaking = imGroupMemberService.speakingStates(currentUserId).stream()
@@ -164,7 +149,7 @@ public class ChatServiceImpl implements ChatService {
                             .eq(ImGroupChat::getIsDeleted, false)
             );
 
-            List<ChatInfoVO> groupVos = groupChats.stream().map(group -> {
+            for (ImGroupChat group : groupChats) {
                 ChatInfoVO vo = new ChatInfoVO();
                 vo.setChatType("group");
                 vo.setChatId(group.getChatId());
@@ -183,10 +168,8 @@ public class ChatServiceImpl implements ChatService {
                         .map(ImGroupMember::getUserId)
                         .filter(userId -> Boolean.TRUE.equals(onlineUserMap.get(userId)))
                         .count());
-                return vo;
-            }).toList();
-
-            result.addAll(groupVos);
+                result.add(vo);
+            }
         }
 
         if (!result.isEmpty()) {
@@ -196,18 +179,7 @@ public class ChatServiceImpl implements ChatService {
         fillChatSummaries(result, currentUserId);
         fillUnreadMentions(result, currentUserId);
         return result.stream()
-                .sorted((left, right) -> {
-                    if (left.getLastMessageTime() == null && right.getLastMessageTime() == null) {
-                        return 0;
-                    }
-                    if (left.getLastMessageTime() == null) {
-                        return 1;
-                    }
-                    if (right.getLastMessageTime() == null) {
-                        return -1;
-                    }
-                    return right.getLastMessageTime().compareTo(left.getLastMessageTime());
-                })
+                .sorted(Comparator.comparing(ChatInfoVO::getLastMessageTime, Comparator.nullsLast(Comparator.reverseOrder())))
                 .toList();
     }
 
@@ -267,16 +239,17 @@ public class ChatServiceImpl implements ChatService {
                 ? Set.of()
                 : imReadStatusRepository.findReadMessageIds(peerUserId, pageMessageIds);
 
-        ChatHistoryPageVO page = new ChatHistoryPageVO();
-        page.setChatId(chatId);
-        page.setHasMore(hasMore);
-        page.setRecords(pageMessages.stream()
-                .map(message -> toHistoryVO(message, currentUserId, peerReadIds, currentUserReadIds))
-                .toList());
-        if (!pageMessages.isEmpty()) {
-            page.setNextBeforeChatSeq(pageMessages.get(pageMessages.size() - 1).getChatSeq());
-        }
-        return page;
+        List<String> replyIds = pageMessages.stream()
+                .filter(message -> !Boolean.TRUE.equals(message.getRecalled()))
+                .map(IMMessage::getReplyMessageId)
+                .filter(StringUtils::isNotBlank)
+                .distinct()
+                .toList();
+        Map<String, IMMessage> replySources = imMessageRepository.findReplySources(chatId, replyIds);
+        List<ChatHistoryVO> records = pageMessages.stream()
+                .map(message -> toHistoryVO(message, currentUserId, peerReadIds, currentUserReadIds, replySources))
+                .toList();
+        return historyAssembler.toPage(chatId, hasMore, records);
     }
 
     /**
@@ -537,33 +510,13 @@ public class ChatServiceImpl implements ChatService {
     private ChatHistoryVO toHistoryVO(IMMessage message,
                                       String currentUserId,
                                       Set<String> peerReadIds,
-                                      Set<String> currentUserReadIds) {
-        ChatHistoryVO vo = new ChatHistoryVO();
-        vo.setMessageId(message.getMessageId());
-        vo.setChatSeq(message.getChatSeq());
-        vo.setChatId(message.getChatId());
-        vo.setIsGroup(message.getIsGroup());
-        vo.setGroupId(message.getGroupId());
-        vo.setTargetUserId(message.getTargetUserId());
-        vo.setSenderId(message.getSenderId());
-        vo.setSenderName(message.getSenderName());
-        vo.setSenderAvatarUrl(minioUrlResolver.resolve(message.getSenderAvatarUrl()));
-        vo.setMessageType(message.getMessageType());
+                                      Set<String> currentUserReadIds,
+                                      Map<String, IMMessage> replySources) {
+        ChatHistoryVO vo = historyAssembler.toRecord(message);
         vo.setReplyMessageId(message.getReplyMessageId());
         vo.setForwardMessageId(message.getForwardMessageId());
-        boolean recalled = Boolean.TRUE.equals(message.getRecalled());
-        vo.setRecalled(recalled);
-        vo.setServerTime(message.getServerTime());
-        vo.setClientTime(message.getClientTime());
-        // 保留持久化原文供服务端审计，但不向客户端返回撤回消息的正文或附件。
-        if (!recalled) {
-            vo.setReplySummary(replySummary(message));
-            vo.setMessageText(message.getMessageText());
-            if (StringUtils.isNotBlank(message.getContentJson())) {
-                Object content = JacksonUtil.toObject(message.getContentJson(), Object.class);
-                // 对象 key 和历史完整地址统一转成根相对代理路径。
-                vo.setContent(minioUrlResolver.resolveMessageContent(content));
-            }
+        if (!vo.getRecalled() && StringUtils.isNotBlank(message.getReplyMessageId())) {
+            vo.setReplySummary(replySummary(message, replySources.get(message.getReplyMessageId())));
         }
 
         if (StringUtils.equals(message.getSenderId(), currentUserId)) {
@@ -575,9 +528,7 @@ public class ChatServiceImpl implements ChatService {
         return vo;
     }
 
-    private Map<String, Object> replySummary(IMMessage message) {
-        if (StringUtils.isBlank(message.getReplyMessageId())) return null;
-        IMMessage source = imMessageRepository.findByMessageId(message.getReplyMessageId());
+    private Map<String, Object> replySummary(IMMessage message, IMMessage source) {
         // 调用方已验证当前会话权限，不能用引用 ID 获取其他会话内容。
         if (source == null || !StringUtils.equals(message.getChatId(), source.getChatId())) return null;
         Map<String, Object> summary = new java.util.LinkedHashMap<>();

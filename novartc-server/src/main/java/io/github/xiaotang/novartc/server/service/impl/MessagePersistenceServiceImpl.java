@@ -115,13 +115,8 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
                     .build(), false);
         }
         // 重试回执使用首次持久化的发送者资料，而不是可能已变化的重试请求资料。
-        ChatMessage.User originalSender = ChatMessage.User.newBuilder()
-                .setUserId(existing.getSenderId())
-                .setUsername(StringUtils.defaultString(existing.getSenderName()))
-                .setAvatarUrl(StringUtils.defaultString(minioUrlResolver.resolve(existing.getSenderAvatarUrl())))
-                .build();
         return new PersistResult(message.toBuilder().setMessageId(existing.getMessageId())
-                .setSender(originalSender)
+                .setSender(buildSender(existing.getSenderId(), existing.getSenderName(), existing.getSenderAvatarUrl()))
                 // 重试回显首次保存的目标和片段，不重新解析用户名或展开 @所有人。
                 .clearMentionUserIds()
                 .addAllMentionUserIds(existing.getMentionUserIds() == null ? List.of() : existing.getMentionUserIds())
@@ -166,9 +161,7 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
         }
         return message.toBuilder().setMessageId(existing.getMessageId())
                 .setTimestamp(existing.getServerTime().toEpochMilli())
-                .setSender(ChatMessage.User.newBuilder().setUserId(existing.getSenderId())
-                        .setUsername(StringUtils.defaultString(existing.getSenderName()))
-                        .setAvatarUrl(StringUtils.defaultString(minioUrlResolver.resolve(existing.getSenderAvatarUrl()))))
+                .setSender(buildSender(existing.getSenderId(), existing.getSenderName(), existing.getSenderAvatarUrl()))
                 .setTextContent(ChatMessage.TextContent.newBuilder().setText(StringUtils.defaultString(existing.getMessageText())))
                 .build();
     }
@@ -223,15 +216,19 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
             if (user == null || Boolean.TRUE.equals(user.getIsDeleted())) {
                 throw new ApplicationException("发送人身份无效");
             }
-            sender = ChatMessage.User.newBuilder().setUserId(authenticatedUserId)
-                    .setUsername(StringUtils.defaultString(user.getUsername()))
-                    .setAvatarUrl(StringUtils.defaultString(minioUrlResolver.resolve(user.getAvatarUrl())))
-                    .build();
+            sender = buildSender(authenticatedUserId, user.getUsername(), user.getAvatarUrl());
         }
 
         return message.toBuilder()
                 .setMessageId(messageId)
                 .setSender(sender)
+                .build();
+    }
+
+    private ChatMessage.User buildSender(String userId, String username, String avatarUrl) {
+        return ChatMessage.User.newBuilder().setUserId(userId)
+                .setUsername(StringUtils.defaultString(username))
+                .setAvatarUrl(StringUtils.defaultString(minioUrlResolver.resolve(avatarUrl)))
                 .build();
     }
 
@@ -406,38 +403,18 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
             IMMessage source = visibleSource(forwardId, userId);
             // 附件撤回会删除原对象；没有独立副本或原子引用管理前不能共享转发。
             if (message.getMessageType() != ChatMessage.MessageType.TEXT
-                    || !StringUtils.equals(source.getMessageType(), message.getMessageType().name())
-                    || !StringUtils.equals(message.getMessageType().name() + "_CONTENT", message.getContentCase().name())
+                    || !ChatMessage.MessageType.TEXT.name().equals(source.getMessageType())
+                    || !message.hasTextContent()
                     || StringUtils.isBlank(source.getContentJson())) {
                 throw new ApplicationException("不支持转发该消息");
             }
             Map<?, ?> original = JacksonUtil.toObject(source.getContentJson(), Map.class);
-            Map<?, ?> submitted = JacksonUtil.toObject(JacksonUtil.toJson(buildContentMap(message)), Map.class);
-            if (original == null || submitted == null || !matchesForwardContent(original, submitted)) {
+            // 旧消息缺少 text 时按 proto3 的空串默认值比较，不将非字符串正文强转成文本。
+            Object text = original == null ? null : original.get("text");
+            if (original == null || !message.getTextContent().getText().equals(text == null ? "" : text)) {
                 throw new ApplicationException("转发内容与原消息不一致");
             }
         }
-    }
-
-    private boolean matchesForwardContent(Map<?, ?> original, Map<?, ?> submitted) {
-        for (Map.Entry<?, ?> entry : submitted.entrySet()) {
-            String key = (String) entry.getKey();
-            Object expected = original.get(key);
-            Object actual = entry.getValue();
-            // 旧消息可能缺少 proto3 的可选描述、大小等默认值。
-            if (expected == null && !key.endsWith("Url")) {
-                expected = actual instanceof Number ? 0 : "";
-            }
-            if (key.endsWith("Url") && expected instanceof String url) {
-                expected = minioUrlResolver.messageObjectKey(url);
-            }
-            if (expected instanceof Number left && actual instanceof Number right) {
-                if (left.longValue() != right.longValue()) return false;
-            } else if (!java.util.Objects.equals(expected, actual)) {
-                return false;
-            }
-        }
-        return true;
     }
 
     private IMMessage visibleSource(String messageId, String userId) {

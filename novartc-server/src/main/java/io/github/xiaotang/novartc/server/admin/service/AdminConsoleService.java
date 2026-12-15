@@ -7,7 +7,6 @@ import io.github.xiaotang.novartc.common.enums.SessionSource;
 import io.github.xiaotang.novartc.common.exception.ApplicationException;
 import io.github.xiaotang.novartc.common.exception.BusinessException;
 import io.github.xiaotang.novartc.common.result.ResultCode;
-import io.github.xiaotang.novartc.common.util.JacksonUtil;
 import io.github.xiaotang.novartc.common.util.StringUtil;
 import io.github.xiaotang.novartc.server.admin.vo.*;
 import io.github.xiaotang.novartc.server.dto.ChatHistoryPageVO;
@@ -30,7 +29,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.*;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -46,6 +44,7 @@ public class AdminConsoleService {
     private final IAdminOperateLogService adminOperateLogService;
     private final IMMessageRepository imMessageRepository;
     private final IMReadStatusRepository imReadStatusRepository;
+    private final ChatHistoryAssembler historyAssembler;
     private final UserChannelManager userChannelManager;
     private final LoginService loginService;
     private final AdminAuthService adminAuthService;
@@ -172,14 +171,12 @@ public class AdminConsoleService {
         List<IMMessage> pageMessages = hasMore ? messages.subList(0, pageSize) : messages;
         List<String> messageIds = pageMessages.stream().map(IMMessage::getMessageId).filter(StringUtils::isNotBlank).toList();
         Set<String> readIds = superAdmin ? Set.of() : imReadStatusRepository.findReadMessageIds(currentUserId, messageIds);
-        ChatHistoryPageVO page = new ChatHistoryPageVO();
-        page.setChatId(chatId);
-        page.setHasMore(hasMore);
-        page.setRecords(pageMessages.stream().map(message -> toHistoryVO(message, readIds, superAdmin)).toList());
-        if (!pageMessages.isEmpty()) {
-            page.setNextBeforeChatSeq(pageMessages.get(pageMessages.size() - 1).getChatSeq());
-        }
-        return page;
+        List<ChatHistoryVO> records = pageMessages.stream().map(message -> {
+            ChatHistoryVO vo = historyAssembler.toRecord(message);
+            vo.setRead(!superAdmin && readIds.contains(message.getMessageId()));
+            return vo;
+        }).toList();
+        return historyAssembler.toPage(chatId, hasMore, records);
     }
 
     public List<ChatInfoVO> listGroups(String currentUserId) {
@@ -300,8 +297,7 @@ public class AdminConsoleService {
             allUserIds.add(chat.getUser1Id());
             allUserIds.add(chat.getUser2Id());
         });
-        Map<String, ImUser> userMap = allUserIds.isEmpty() ? Map.of() : imUserService.list(new LambdaQueryWrapper<ImUser>().in(ImUser::getId, allUserIds).eq(ImUser::getIsDeleted, false))
-                .stream().collect(Collectors.toMap(ImUser::getId, Function.identity()));
+        Map<String, ImUser> userMap = imUserService.getActiveUserMap(allUserIds);
         List<ChatInfoVO> chats = new ArrayList<>();
         for (ImSingleChat singleChat : singleChats) {
             ImUser left = userMap.get(singleChat.getUser1Id());
@@ -320,14 +316,11 @@ public class AdminConsoleService {
     }
 
     private List<ChatInfoVO> listUserChats(String userId) {
-        List<ImSingleChat> singleChats = imSingleChatService.list(new LambdaQueryWrapper<ImSingleChat>()
-                .eq(ImSingleChat::getIsDeleted, false)
-                .and(w -> w.eq(ImSingleChat::getUser1Id, userId).or().eq(ImSingleChat::getUser2Id, userId)));
+        List<ImSingleChat> singleChats = imSingleChatService.getByUserId(userId);
         Set<String> targetUserIds = singleChats.stream()
                 .map(chat -> StringUtils.equals(chat.getUser1Id(), userId) ? chat.getUser2Id() : chat.getUser1Id())
                 .collect(Collectors.toSet());
-        Map<String, ImUser> userMap = targetUserIds.isEmpty() ? Map.of() : imUserService.list(new LambdaQueryWrapper<ImUser>()
-                .in(ImUser::getId, targetUserIds).eq(ImUser::getIsDeleted, false)).stream().collect(Collectors.toMap(ImUser::getId, Function.identity()));
+        Map<String, ImUser> userMap = imUserService.getActiveUserMap(targetUserIds);
         List<ChatInfoVO> result = new ArrayList<>();
         for (ImSingleChat singleChat : singleChats) {
             String targetUserId = StringUtils.equals(singleChat.getUser1Id(), userId) ? singleChat.getUser2Id() : singleChat.getUser1Id();
@@ -352,16 +345,7 @@ public class AdminConsoleService {
             Map<String, List<ImGroupMember>> membersByGroup = groupMembers.stream().collect(Collectors.groupingBy(ImGroupMember::getGroupId));
             List<ImGroupChat> groups = imGroupChatService.list(new LambdaQueryWrapper<ImGroupChat>().in(ImGroupChat::getId, groupIds).eq(ImGroupChat::getIsDeleted, false));
             for (ImGroupChat group : groups) {
-                List<ImGroupMember> members = membersByGroup.getOrDefault(group.getId(), List.of());
-                ChatInfoVO vo = new ChatInfoVO();
-                vo.setChatType("group");
-                vo.setChatId(group.getChatId());
-                vo.setGroupId(group.getId());
-                vo.setGroupNum(group.getGroupNum());
-                vo.setTitle(group.getGroupName());
-                vo.setMemberCount(members.size());
-                vo.setOnlineCount((int) members.stream().filter(member -> userChannelManager.isOnline(member.getUserId())).count());
-                result.add(vo);
+                result.add(toGroupChatVO(group, membersByGroup.getOrDefault(group.getId(), List.of())));
             }
         }
         fillChatSummaries(result, userId, true);
@@ -379,20 +363,21 @@ public class AdminConsoleService {
                         .in(ImGroupMember::getGroupId, groupIds)
                         .eq(ImGroupMember::getIsDeleted, false))
                 .stream().collect(Collectors.groupingBy(ImGroupMember::getGroupId));
-        List<ChatInfoVO> result = new ArrayList<>();
-        for (ImGroupChat group : groups) {
-            List<ImGroupMember> members = membersByGroup.getOrDefault(group.getId(), List.of());
-            ChatInfoVO vo = new ChatInfoVO();
-            vo.setChatType("group");
-            vo.setChatId(group.getChatId());
-            vo.setGroupId(group.getId());
-            vo.setGroupNum(group.getGroupNum());
-            vo.setTitle(group.getGroupName());
-            vo.setMemberCount(members.size());
-            vo.setOnlineCount((int) members.stream().filter(member -> userChannelManager.isOnline(member.getUserId())).count());
-            result.add(vo);
-        }
-        return result;
+        return groups.stream()
+                .map(group -> toGroupChatVO(group, membersByGroup.getOrDefault(group.getId(), List.of())))
+                .toList();
+    }
+
+    private ChatInfoVO toGroupChatVO(ImGroupChat group, List<ImGroupMember> members) {
+        ChatInfoVO vo = new ChatInfoVO();
+        vo.setChatType("group");
+        vo.setChatId(group.getChatId());
+        vo.setGroupId(group.getId());
+        vo.setGroupNum(group.getGroupNum());
+        vo.setTitle(group.getGroupName());
+        vo.setMemberCount(members.size());
+        vo.setOnlineCount((int) members.stream().filter(member -> userChannelManager.isOnline(member.getUserId())).count());
+        return vo;
     }
 
     private void fillChatSummaries(List<ChatInfoVO> chats, String currentUserId, boolean includeUnread) {
@@ -453,33 +438,6 @@ public class AdminConsoleService {
                 .eq(ImGroupMember::getGroupId, groupChat.getId())
                 .eq(ImGroupMember::getUserId, userId)
                 .eq(ImGroupMember::getIsDeleted, false)) > 0;
-    }
-
-    private ChatHistoryVO toHistoryVO(IMMessage message, Set<String> readIds, boolean superAdmin) {
-        ChatHistoryVO vo = new ChatHistoryVO();
-        vo.setMessageId(message.getMessageId());
-        vo.setChatSeq(message.getChatSeq());
-        vo.setChatId(message.getChatId());
-        vo.setIsGroup(message.getIsGroup());
-        vo.setGroupId(message.getGroupId());
-        vo.setTargetUserId(message.getTargetUserId());
-        vo.setSenderId(message.getSenderId());
-        vo.setSenderName(message.getSenderName());
-        vo.setSenderAvatarUrl(minioUrlResolver.resolve(message.getSenderAvatarUrl()));
-        vo.setMessageType(message.getMessageType());
-        boolean recalled = Boolean.TRUE.equals(message.getRecalled());
-        vo.setRecalled(recalled);
-        vo.setServerTime(message.getServerTime());
-        vo.setClientTime(message.getClientTime());
-        if (!recalled) {
-            vo.setMessageText(message.getMessageText());
-            if (StringUtils.isNotBlank(message.getContentJson())) {
-                Object content = JacksonUtil.toObject(message.getContentJson(), Object.class);
-                vo.setContent(minioUrlResolver.resolveMessageContent(content));
-            }
-        }
-        vo.setRead(superAdmin ? Boolean.FALSE : readIds.contains(message.getMessageId()));
-        return vo;
     }
 
     private AdminUserVO toAdminUserVO(ImUser user) {

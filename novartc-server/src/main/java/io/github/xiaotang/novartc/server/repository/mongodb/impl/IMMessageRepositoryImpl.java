@@ -144,9 +144,25 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
 
     @Override
     public List<IMMessage> findByChatIdAndMessageIds(String chatId, List<String> messageIds) {
-        Query query = Query.query(Criteria.where("chat_id").is(chatId).and("message_id").in(messageIds));
+        Query query = messagesInChat(chatId, messageIds);
         query.fields().include("message_id").include("sender_id");
         return find(query);
+    }
+
+    @Override
+    public Map<String, IMMessage> findReplySources(String chatId, List<String> messageIds) {
+        if (messageIds.isEmpty()) {
+            return Map.of();
+        }
+        Query query = messagesInChat(chatId, messageIds);
+        query.fields().include("chat_id").include("message_id").include("recalled")
+                .include("sender_id").include("sender_name").include("message_type").include("message_text");
+        return find(query).stream().collect(Collectors.toMap(IMMessage::getMessageId, Function.identity(),
+                (first, ignored) -> first));
+    }
+
+    private Query messagesInChat(String chatId, List<String> messageIds) {
+        return Query.query(Criteria.where("chat_id").is(chatId).and("message_id").in(messageIds));
     }
 
     @Override

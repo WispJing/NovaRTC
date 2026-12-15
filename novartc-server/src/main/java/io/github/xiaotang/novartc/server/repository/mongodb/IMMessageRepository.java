@@ -29,5 +29,8 @@ public interface IMMessageRepository extends BaseMongoDao<IMMessage> {
 
     List<IMMessage> findByChatIdAndMessageIds(String chatId, List<String> messageIds);
 
+    /** 仅查询当前会话内构建引用摘要所需的字段，保留撤回状态。 */
+    Map<String, IMMessage> findReplySources(String chatId, List<String> messageIds);
+
     IMMessage findByMessageId(String messageId);
 }

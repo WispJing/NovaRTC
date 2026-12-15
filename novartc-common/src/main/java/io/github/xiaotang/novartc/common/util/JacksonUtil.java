@@ -20,38 +20,17 @@ import java.util.TimeZone;
  */
 public class JacksonUtil {
 
-    private static ObjectMapper objectMapper;
-
-    private static ObjectMapper getJackson() {
-        if (objectMapper == null) {
-            synchronized (JacksonUtil.class) {
-                if (objectMapper == null) {
-                    objectMapper = new ObjectMapper();
-                }
-            }
-        }
-        return objectMapper;
-    }
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     static {
-        // 注册 Java8 时间支持（LocalDateTime 等）
-        getJackson().registerModule(new JavaTimeModule());
-
-        // 时间戳格式关闭
-        getJackson().disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-
-        // 显式绑定 UTC，避免依赖宿主或 JVM 默认时区
-        getJackson().setTimeZone(TimeZone.getTimeZone("UTC"));
-        getJackson().setDateFormat(new StdDateFormat().withColonInTimeZone(true).withTimeZone(TimeZone.getTimeZone("UTC")));
-
-        // 忽略未知字段
-        getJackson().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-
-        // 空对象不报错
-        getJackson().configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
-
-        // null 字段不序列化
-        getJackson().setSerializationInclusion(JsonInclude.Include.NON_NULL);
+        TimeZone utc = TimeZone.getTimeZone("UTC");
+        MAPPER.registerModule(new JavaTimeModule());
+        MAPPER.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        MAPPER.setTimeZone(utc);
+        MAPPER.setDateFormat(new StdDateFormat().withColonInTimeZone(true).withTimeZone(utc));
+        MAPPER.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+        MAPPER.disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
+        MAPPER.setSerializationInclusion(JsonInclude.Include.NON_NULL);
     }
 
     private JacksonUtil() {
@@ -62,7 +41,7 @@ public class JacksonUtil {
      */
     public static String toJson(Object obj) {
         try {
-            return getJackson().writeValueAsString(obj);
+            return MAPPER.writeValueAsString(obj);
         } catch (JsonProcessingException e) {
             throw new RuntimeException("对象序列化为 JSON 失败", e);
         }
@@ -73,7 +52,7 @@ public class JacksonUtil {
      */
     public static <T> T toObject(String json, Class<T> clazz) {
         try {
-            return getJackson().readValue(json, clazz);
+            return MAPPER.readValue(json, clazz);
         } catch (IOException e) {
             throw new RuntimeException("JSON 反序列化失败", e);
         }
@@ -84,7 +63,7 @@ public class JacksonUtil {
      */
     public static <T> T toObject(String json, TypeReference<T> typeReference) {
         try {
-            return getJackson().readValue(json, typeReference);
+            return MAPPER.readValue(json, typeReference);
         } catch (IOException e) {
             throw new RuntimeException("JSON 反序列化失败", e);
         }
@@ -94,6 +73,6 @@ public class JacksonUtil {
      * 获取底层 ObjectMapper（高级用法）
      */
     public static ObjectMapper getMapper() {
-        return getJackson();
+        return MAPPER;
     }
 }
