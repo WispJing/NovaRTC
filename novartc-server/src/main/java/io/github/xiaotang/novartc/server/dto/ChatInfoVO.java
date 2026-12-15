@@ -30,6 +30,7 @@ public class ChatInfoVO {
     private Integer onlineCount;
     private String lastMessage;
     private String lastMessageType;
+    private String lastChatSeq;
     private Instant lastMessageTime;
     private Integer unreadCount;
     private boolean muted;

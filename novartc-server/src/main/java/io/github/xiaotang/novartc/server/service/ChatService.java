@@ -2,6 +2,8 @@ package io.github.xiaotang.novartc.server.service;
 
 import io.github.xiaotang.novartc.server.dto.ChatInfoVO;
 import io.github.xiaotang.novartc.server.dto.ChatHistoryPageVO;
+import io.github.xiaotang.novartc.server.dto.ChatHistorySyncPage;
+import io.github.xiaotang.novartc.server.dto.ChatHistorySyncRequest;
 
 import java.util.List;
 
@@ -26,6 +28,9 @@ public interface ChatService {
      * 分页查询指定会话的历史消息快照，不修改已读状态。
      */
     ChatHistoryPageVO historySnapshot(String chatId, Long beforeChatSeq, Integer limit);
+
+    /** 按服务端序号补齐新消息或核对本地缓存页。 */
+    ChatHistorySyncPage historySync(ChatHistorySyncRequest request);
 
     /**
      * 将指定会话中的未读消息标记为已读。

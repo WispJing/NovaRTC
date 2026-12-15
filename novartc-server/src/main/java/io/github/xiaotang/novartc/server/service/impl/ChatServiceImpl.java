@@ -9,6 +9,8 @@ import io.github.xiaotang.novartc.common.util.StringUtil;
 import io.github.xiaotang.novartc.server.config.MinioProperties;
 import io.github.xiaotang.novartc.server.config.UserContextHolder;
 import io.github.xiaotang.novartc.server.dto.ChatHistoryPageVO;
+import io.github.xiaotang.novartc.server.dto.ChatHistorySyncPage;
+import io.github.xiaotang.novartc.server.dto.ChatHistorySyncRequest;
 import io.github.xiaotang.novartc.server.dto.ChatHistoryVO;
 import io.github.xiaotang.novartc.server.dto.ChatInfoVO;
 import io.github.xiaotang.novartc.server.entity.mongodb.IMMessage;
@@ -212,6 +214,38 @@ public class ChatServiceImpl implements ChatService {
         return queryHistory(chatId, beforeChatSeq, limit, false);
     }
 
+    @Override
+    public ChatHistorySyncPage historySync(ChatHistorySyncRequest request) {
+        String chatId = request.chatId();
+        Long after = request.afterChatSeq();
+        Long before = request.beforeChatSeq();
+        if (StringUtils.isBlank(chatId) || (after != null && (after < 0 || before != null))
+                || (before != null && before <= 0)) {
+            throw new ApplicationException("会话或同步游标无效");
+        }
+        int limit = normalizeLimit(request.limit());
+        List<String> ids = request.knownMessageIds();
+        if (ids != null && (ids.size() > limit || ids.stream().anyMatch(StringUtils::isBlank))) {
+            throw new ApplicationException("缓存消息标识无效");
+        }
+        Set<String> known = ids == null ? Set.of() : Set.copyOf(ids);
+        String user = UserContextHolder.getUserId();
+        ChatAccess access = validateChatAccess(chatId, user);
+        // 不按客户端 ID 查询，只有当前用户可见的真实分页结果才能参与差量比较。
+        List<IMMessage> messages = after == null
+                ? imMessageRepository.findHistory(chatId, before, limit + 1)
+                : imMessageRepository.findAfter(chatId, after, limit + 1);
+        List<ChatHistoryVO> records = historyRecords(access, user, messages.subList(0, Math.min(limit, messages.size())));
+        List<ChatHistorySyncPage.Entry> entries = records.stream().map(record -> {
+            boolean replyRecalled = record.getReplySummary() instanceof Map<?, ?> reply
+                    && Boolean.TRUE.equals(reply.get("recalled"));
+            return new ChatHistorySyncPage.Entry(record.getMessageId(), Long.toString(record.getChatSeq()),
+                    record.getRead(), record.getRecalled(), replyRecalled,
+                    known.contains(record.getMessageId()) ? null : record);
+        }).toList();
+        return new ChatHistorySyncPage(chatId, messages.size() > limit, entries);
+    }
+
     private ChatHistoryPageVO queryHistory(String chatId, Long beforeChatSeq, Integer limit, boolean markAsRead) {
         String currentUserId = UserContextHolder.getUserId();
         if (StringUtils.isBlank(chatId)) {
@@ -220,7 +254,6 @@ public class ChatServiceImpl implements ChatService {
 
         int pageSize = normalizeLimit(limit);
         ChatAccess access = validateChatAccess(chatId, currentUserId);
-        ImSingleChat singleChat = access.singleChat();
         if (markAsRead) {
             markReadBatches(chatId, access, currentUserId, null);
         }
@@ -228,6 +261,11 @@ public class ChatServiceImpl implements ChatService {
         List<IMMessage> messages = imMessageRepository.findHistory(chatId, beforeChatSeq, pageSize + 1);
         boolean hasMore = messages.size() > pageSize;
         List<IMMessage> pageMessages = hasMore ? messages.subList(0, pageSize) : messages;
+        return historyAssembler.toPage(chatId, hasMore, historyRecords(access, currentUserId, pageMessages));
+    }
+
+    private List<ChatHistoryVO> historyRecords(ChatAccess access, String currentUserId, List<IMMessage> pageMessages) {
+        ImSingleChat singleChat = access.singleChat();
         List<String> pageMessageIds = pageMessages.stream()
                 .map(IMMessage::getMessageId)
                 .filter(StringUtils::isNotBlank)
@@ -245,11 +283,10 @@ public class ChatServiceImpl implements ChatService {
                 .filter(StringUtils::isNotBlank)
                 .distinct()
                 .toList();
-        Map<String, IMMessage> replySources = imMessageRepository.findReplySources(chatId, replyIds);
-        List<ChatHistoryVO> records = pageMessages.stream()
+        Map<String, IMMessage> replySources = imMessageRepository.findReplySources(access.chatId(), replyIds);
+        return pageMessages.stream()
                 .map(message -> toHistoryVO(message, currentUserId, peerReadIds, currentUserReadIds, replySources))
                 .toList();
-        return historyAssembler.toPage(chatId, hasMore, records);
     }
 
     /**
@@ -587,6 +624,7 @@ public class ChatServiceImpl implements ChatService {
     }
 
     private void applyLastMessage(ChatInfoVO vo, IMMessage latest) {
+        vo.setLastChatSeq(Long.toString(latest.getChatSeq()));
         vo.setLastMessageType(Boolean.TRUE.equals(latest.getRecalled()) ? "RECALL" : latest.getMessageType());
         vo.setLastMessageTime(latest.getServerTime() != null ? latest.getServerTime() : latest.getClientTime());
         vo.setLastMessage(resolveLastMessage(latest));

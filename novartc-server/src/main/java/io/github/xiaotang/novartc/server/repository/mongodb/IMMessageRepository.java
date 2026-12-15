@@ -15,6 +15,9 @@ import java.util.function.Consumer;
 public interface IMMessageRepository extends BaseMongoDao<IMMessage> {
     List<IMMessage> findHistory(String chatId, Long beforeChatSeq, int limit);
 
+    /** 从同步水位之后按序号升序读取，允许序号不连续。 */
+    List<IMMessage> findAfter(String chatId, long afterChatSeq, int limit);
+
     Map<String, IMMessage> findLatestByChatIds(List<String> chatIds);
 
     List<String> findOtherUserMessageIds(String chatId, String currentUserId, Long throughChatSeq);

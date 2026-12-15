@@ -2,6 +2,8 @@ package io.github.xiaotang.novartc.server.controller;
 
 import io.github.xiaotang.novartc.server.dto.ChatHistoryPageVO;
 import io.github.xiaotang.novartc.server.dto.ChatHistoryRequest;
+import io.github.xiaotang.novartc.server.dto.ChatHistorySyncPage;
+import io.github.xiaotang.novartc.server.dto.ChatHistorySyncRequest;
 import io.github.xiaotang.novartc.server.dto.ChatInfoVO;
 import io.github.xiaotang.novartc.server.dto.ChatMuteRequest;
 import io.github.xiaotang.novartc.server.dto.ChatReadRequest;
@@ -53,6 +55,12 @@ public class ChatController {
     @PostMapping("/history/snapshot")
     public ChatHistoryPageVO historySnapshot(@RequestBody ChatHistoryRequest request) {
         return chatService.historySnapshot(request.getChatId(), request.getBeforeChatSeq(), request.getLimit());
+    }
+
+    /** 客户端按会话增量同步，不产生已读回执。 */
+    @PostMapping("/history/sync")
+    public ChatHistorySyncPage historySync(@RequestBody ChatHistorySyncRequest request) {
+        return chatService.historySync(request);
     }
 
     /**

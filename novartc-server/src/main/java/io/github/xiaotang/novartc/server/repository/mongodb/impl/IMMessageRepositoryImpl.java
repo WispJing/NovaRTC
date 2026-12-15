@@ -47,6 +47,12 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
     }
 
     @Override
+    public List<IMMessage> findAfter(String chatId, long afterChatSeq, int limit) {
+        Criteria criteria = Criteria.where("chat_id").is(chatId).and("chat_seq").gt(afterChatSeq);
+        return find(Query.query(criteria).with(Sort.by(Sort.Direction.ASC, "chat_seq")).limit(limit));
+    }
+
+    @Override
     public Map<String, IMMessage> findLatestByChatIds(List<String> chatIds) {
         if (chatIds == null || chatIds.isEmpty()) {
             return Map.of();
