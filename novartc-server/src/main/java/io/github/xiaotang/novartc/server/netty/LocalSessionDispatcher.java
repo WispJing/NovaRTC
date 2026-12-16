@@ -3,14 +3,20 @@ package io.github.xiaotang.novartc.server.netty;
 import io.github.xiaotang.novartc.server.config.ChatAccessLog;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelFutureListener;
+import io.netty.util.AttributeKey;
 import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
@@ -19,6 +25,10 @@ import java.util.stream.Collectors;
  */
 @Component
 public class LocalSessionDispatcher {
+    private static final AttributeKey<Map<String, ChannelFuture>> CHAT_WRITES =
+            AttributeKey.valueOf(LocalSessionDispatcher.class, "chatWrites");
+    private static final int RECENT_WRITES = 256;
+    private static final long WRITE_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(5);
     private final Map<String, Set<Channel>> userChannels = new ConcurrentHashMap<>();
     private final Map<String, Set<String>> groupMembers = new ConcurrentHashMap<>();
     private final Map<String, Channel> tokenChannels = new ConcurrentHashMap<>();
@@ -104,6 +114,45 @@ public class LocalSessionDispatcher {
                     }
                     channel.writeAndFlush(msg);
                 });
+    }
+
+    /** 仅正文任务和 MQ 消费线程调用。先并行提交全部写入，再共用一个超时预算，不等待客户端 ACK。 */
+    public void sendChatBody(Collection<String> users, ChatMessage.MsgBody message) {
+        long deadline = System.nanoTime() + WRITE_TIMEOUT_NANOS;
+        var writes = new ArrayList<ChannelFuture>();
+        for (String user : users) {
+            for (Channel channel : userChannels.getOrDefault(user, Set.of())) {
+                if (!channel.isActive() || !user.equals(channel.attr(NettyAttributes.USER_ID).get())) continue;
+                writes.add(writeOnce(channel, message));
+            }
+        }
+        for (ChannelFuture write : writes) {
+            if (!write.isDone() && (write.channel().eventLoop().inEventLoop()
+                    || !write.awaitUninterruptibly(deadline - System.nanoTime(), TimeUnit.NANOSECONDS))) {
+                throw new IllegalStateException("正文写入未完成: " + message.getMessageId());
+            }
+            if (!write.isSuccess()) throw new IllegalStateException("正文写入失败: " + message.getMessageId(), write.cause());
+        }
+    }
+
+    /** 同一连接的并发重试复用在途写入；写失败允许重试，成功仅在有限窗口内去重。 */
+    private ChannelFuture writeOnce(Channel channel, ChatMessage.MsgBody message) {
+        var attribute = channel.attr(CHAT_WRITES);
+        if (attribute.get() == null) attribute.setIfAbsent(new LinkedHashMap<>());
+        Map<String, ChannelFuture> recent = attribute.get();
+        synchronized (recent) {
+            String id = message.getMessageId();
+            ChannelFuture previous = recent.get(id);
+            if (previous != null && (!previous.isDone() || previous.isSuccess())) return previous;
+            if (!channel.isWritable()) {
+                channel.close();
+                return channel.newFailedFuture(new IllegalStateException("写缓冲拥塞，已关闭慢速连接"));
+            }
+            ChannelFuture write = channel.writeAndFlush(message);
+            recent.put(id, write);
+            if (recent.size() > RECENT_WRITES) recent.remove(recent.keySet().iterator().next());
+            return write;
+        }
     }
 
     public boolean isLocalChannel(String userId) {

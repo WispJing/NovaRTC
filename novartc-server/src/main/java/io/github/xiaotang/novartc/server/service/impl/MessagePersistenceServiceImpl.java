@@ -86,6 +86,7 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
             String messageId = String.valueOf(messageIdUtil.nextId());
             ChatMessage.MsgBody persisted = rebuildMessage(normalized, authenticatedUserId, messageId);
             IMMessage entity = toEntity(persisted, chatSeqService.nextSeq(resolveChatId(message)), Instant.now());
+            entity.setDispatch(IMMessage.Dispatch.pending(entity.getServerTime()));
             if (id != null) {
                 entity.setId(id);
                 entity.setRequestFingerprint(fingerprint);
@@ -223,6 +224,9 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
     }
 
     private void validateSend(ChatMessage.MsgBody message, String userId) {
+        if (!message.getContentCase().name().equals(message.getMessageType().name() + "_CONTENT")) {
+            throw new ApplicationException("消息类型与正文不匹配");
+        }
         if (StringUtils.isBlank(userId)) {
             throw new ApplicationException("发送人身份无效");
         }

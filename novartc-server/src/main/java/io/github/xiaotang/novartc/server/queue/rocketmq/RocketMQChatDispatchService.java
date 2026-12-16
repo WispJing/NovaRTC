@@ -1,6 +1,5 @@
 package io.github.xiaotang.novartc.server.queue.rocketmq;
 
-import io.github.xiaotang.novartc.common.util.JacksonUtil;
 import io.github.xiaotang.novartc.server.config.IMConfigProperties;
 import io.github.xiaotang.novartc.server.netty.LocalSessionDispatcher;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
@@ -9,17 +8,16 @@ import io.github.xiaotang.novartc.server.queue.common.ChatDeliveryGuard;
 import io.github.xiaotang.novartc.server.queue.common.InstanceIdProvider;
 import io.github.xiaotang.novartc.server.queue.common.RocketMQHeader;
 import io.github.xiaotang.novartc.server.queue.common.UserRouteService;
-import io.github.xiaotang.novartc.server.service.UserRelationCacheService;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.rocketmq.client.producer.SendResult;
+import org.apache.rocketmq.client.producer.SendStatus;
 import org.apache.rocketmq.spring.core.RocketMQTemplate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Service;
-import org.springframework.util.CollectionUtils;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -42,7 +40,6 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
     private final RocketMQHeader headers = new RocketMQHeader();
     private final RocketMQTemplate rocketMQTemplate;
     private final UserRouteService userRouteService;
-    private final io.github.xiaotang.novartc.server.service.GroupManagementService groups;
     private final LocalSessionDispatcher localSessionDispatcher;
     private final ChatDeliveryGuard chatDeliveryGuard;
     private final InstanceIdProvider instanceIdProvider;
@@ -62,40 +59,34 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
             }
             return;
         }
-        Set<String> targetUserIds = resolveTargetUserIds(message);
-        if (targetUserIds.isEmpty()) {
-            return;
-        }
+        Set<String> targets = chatDeliveryGuard.visibleTargets(message);
+        Set<String> local = targets.stream().filter(localSessionDispatcher::isLocalChannel).collect(Collectors.toSet());
+        chatDeliveryGuard.deliverLocal(message, local);
 
-        // 本实例在线用户直接投递，其余用户按所在实例分组经 MQ 精确路由
-        Set<String> remoteUserIds = new HashSet<>();
-        for (String userId : targetUserIds) {
-            if (localSessionDispatcher.isLocalChannel(userId)) {
-                if (chatDeliveryGuard.mayDeliver(message)) {
-                    localSessionDispatcher.sendToUser(userId, message);
-                }
-            } else {
-                remoteUserIds.add(userId);
-            }
-        }
-        if (remoteUserIds.isEmpty()) {
-            return;
-        }
-
-        groupTargetsByInstance(remoteUserIds)
-                .forEach((tag, userIds) -> sendToInstance(tag, message, userIds));
+        // 同一账号可能还有其他实例的连接。非正文通知仍沿用原来的本地优先策略。
+        Set<String> routed = new HashSet<>(targets);
+        if (!ChatDeliveryGuard.isBody(message)) routed.removeAll(local);
+        Map<String, Set<String>> routes = groupTargetsByInstance(routed, local);
+        if (routes.isEmpty()) return;
+        // 路由查询和本地写入可能耗时，交给 Broker 前再次收窄可见范围。
+        Set<String> allowed = ChatDeliveryGuard.isBody(message) ? chatDeliveryGuard.visibleTargets(message) : targets;
+        routes.forEach((tag, users) -> {
+            users.retainAll(allowed);
+            if (!users.isEmpty()) sendToInstance(tag, message, users);
+        });
     }
 
     /**
      * 按目标实例对用户分组。
      * <p>
      * 路由表为空（或只剩本地实例的过期路由）的用户归入兜底标签组，
-     * 由各实例消费后按本地连接过滤，保证消息必达。
+     * 由各实例消费后按本地连接过滤。已本地直投且无其他路由时无需广播。
      *
-     * @param userIds 非本实例在线的目标用户集合
+     * @param userIds 需要查询远端路由的目标用户集合
+     * @param local 已在本实例投递的用户
      * @return 实例 ID（或 fallback 标签）到用户集合的映射
      */
-    Map<String, Set<String>> groupTargetsByInstance(Set<String> userIds) {
+    private Map<String, Set<String>> groupTargetsByInstance(Set<String> userIds, Set<String> local) {
         String localInstance = instanceIdProvider.getInstanceId();
         Map<String, Set<String>> instanceToUsers = new HashMap<>();
         for (String userId : userIds) {
@@ -105,7 +96,7 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
                     .filter(StringUtils::isNotBlank)
                     .filter(instanceId -> !StringUtils.equals(instanceId, localInstance))
                     .collect(Collectors.toSet());
-            if (remoteInstances.isEmpty()) {
+            if (remoteInstances.isEmpty() && !local.contains(userId)) {
                 instanceToUsers.computeIfAbsent(headers.getFallbackTag(), key -> new HashSet<>()).add(userId);
                 continue;
             }
@@ -127,24 +118,12 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
                             .build(),
                     message.getSender().getUserId()
             );
-            logger.info("RocketMQ 会话消息投递结果: tag={}, users={}, {}", tag, userIds, JacksonUtil.toJson(sendResult));
-        } catch (Exception e) {
-            logger.error("RocketMQ 会话消息投递失败: tag={}, users={}", tag, userIds, e);
-        }
-    }
-
-    // 解析消息的目标用户ID列表
-    private Set<String> resolveTargetUserIds(ChatMessage.MsgBody message) {
-        Set<String> userIds = new HashSet<>();
-        if (message.getIsGroup()) {
-            String groupId = message.getGroupChatInfo().getGroupId();
-            userIds.addAll(groups.activeMembers(groupId, message.getGroupChatInfo().getChatId()));
-            if (userIds.isEmpty()) {
-                logger.warn("群消息无接收成员 groupId={} messageId={}", groupId, message.getMessageId());
+            if (sendResult == null || sendResult.getSendStatus() != SendStatus.SEND_OK) {
+                throw new IllegalStateException("RocketMQ 未确认接收: " + (sendResult == null ? null : sendResult.getSendStatus()));
             }
-        } else {
-            userIds.add(message.getSingleChatInfo().getUser2Id());
+        } catch (RuntimeException e) {
+            if (ChatDeliveryGuard.isBody(message)) throw e;
+            logger.error("RocketMQ 通知投递失败: tag={}, messageId={}", tag, message.getMessageId(), e);
         }
-        return userIds.stream().filter(StringUtils::isNotBlank).collect(Collectors.toSet());
     }
 }

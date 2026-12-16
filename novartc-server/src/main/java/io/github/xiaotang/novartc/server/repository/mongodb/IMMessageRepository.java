@@ -39,4 +39,7 @@ public interface IMMessageRepository extends BaseMongoDao<IMMessage> {
     Map<String, IMMessage> findReplySources(String chatId, List<String> messageIds);
 
     IMMessage findByMessageId(String messageId);
+
+    /** 投递前只核对撤回及路由，不回读正文。 */
+    IMMessage findDeliveryRoute(String messageId);
 }

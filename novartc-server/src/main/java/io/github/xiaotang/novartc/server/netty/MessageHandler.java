@@ -6,7 +6,7 @@ import io.github.xiaotang.novartc.server.admin.service.RiskControlService;
 import io.github.xiaotang.novartc.server.config.ChatMsgLog;
 import io.github.xiaotang.novartc.server.hermes.application.HermesService;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
-import io.github.xiaotang.novartc.server.queue.ChatDispatchService;
+import io.github.xiaotang.novartc.server.service.ReliableChatDispatch;
 import io.github.xiaotang.novartc.server.service.MessagePersistenceService;
 import io.github.xiaotang.novartc.server.service.GroupManagementService;
 import io.github.xiaotang.novartc.server.service.UserRelationCacheService;
@@ -25,7 +25,7 @@ import org.springframework.stereotype.Component;
 public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgBody> {
     private final String busyMessage = "服务繁忙，请稍后重试";
 
-    private final ChatDispatchService chatDispatchService;
+    private final ReliableChatDispatch reliableDispatch;
     private final MessagePersistenceService messagePersistenceService;
     private final MinioUrlResolver minioUrlResolver;
     private final UserRelationCacheService userRelationCacheService;
@@ -115,7 +115,7 @@ public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgB
             }
             // 将服务端生成的雪花 ID 回传当前连接，前端据此替换发送中的临时消息。
             ctx.writeAndFlush(persistedMessage);
-            chatDispatchService.dispatch(persistedMessage);
+            reliableDispatch.dispatchNow(persistedMessage);
         } catch (ApplicationException e) {
             WebSocketMsgHandler.sendSystemMessage(ctx, e.getMessage());
         } catch (Exception e) {

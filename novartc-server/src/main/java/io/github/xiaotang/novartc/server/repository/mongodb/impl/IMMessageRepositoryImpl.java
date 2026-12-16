@@ -183,4 +183,11 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
     public IMMessage findByMessageId(String messageId) {
         return findOne(Query.query(Criteria.where("message_id").is(messageId)));
     }
+
+    @Override
+    public IMMessage findDeliveryRoute(String messageId) {
+        Query query = Query.query(Criteria.where("message_id").is(messageId));
+        query.fields().include("recalled", "message_type", "sender_id", "is_group", "chat_id", "group_id", "target_user_id");
+        return findOne(query);
+    }
 }

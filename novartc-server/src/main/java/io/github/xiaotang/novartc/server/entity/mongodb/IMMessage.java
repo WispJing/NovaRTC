@@ -1,5 +1,6 @@
 package io.github.xiaotang.novartc.server.entity.mongodb;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
 import org.springframework.data.mongodb.core.index.CompoundIndexes;
@@ -67,4 +68,16 @@ public class IMMessage {
     private Boolean mentionAll;
     @Field("recalled")
     private Boolean recalled;
+
+    @JsonIgnore
+    private Dispatch dispatch;
+
+    /** 只记录调度元数据，正文和附件复用同一文档的持久化快照。 */
+    public record Dispatch(String status, int attempts, Instant nextRetryAt, Instant leaseUntil,
+                           String leaseOwner, long leaseVersion, String lastError) {
+        public static Dispatch pending(Instant now) {
+            // 留给入库回显和即时分发的窗口；进程退出后不依赖内存事件恢复。
+            return new Dispatch("PENDING", 0, now.plusSeconds(3), null, null, 0, null);
+        }
+    }
 }

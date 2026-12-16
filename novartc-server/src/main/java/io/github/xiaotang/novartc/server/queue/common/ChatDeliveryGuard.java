@@ -1,47 +1,93 @@
 package io.github.xiaotang.novartc.server.queue.common;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import io.github.xiaotang.novartc.server.entity.mongodb.IMMessage;
+import io.github.xiaotang.novartc.server.entity.mysql.ImSingleChat;
+import io.github.xiaotang.novartc.server.mapper.ImSingleChatMapper;
+import io.github.xiaotang.novartc.server.netty.LocalSessionDispatcher;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.github.xiaotang.novartc.server.repository.mongodb.IMMessageRepository;
+import io.github.xiaotang.novartc.server.service.GroupManagementService;
 import lombok.RequiredArgsConstructor;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-/** 投递正文前检查撤回状态；查询失败或记录缺失时禁止投递。 */
+import java.util.Collection;
+import java.util.Set;
+
+/** 生产、消费和本地直投共用当前可见范围；查询异常必须交给上层重试。 */
 @Component
 @RequiredArgsConstructor
 public class ChatDeliveryGuard {
-    private static final Logger log = LoggerFactory.getLogger(ChatDeliveryGuard.class);
     private final IMMessageRepository messages;
+    private final ImSingleChatMapper singleChats;
+    private final GroupManagementService groups;
+    private final LocalSessionDispatcher sessions;
 
-    public boolean mayDeliver(ChatMessage.MsgBody message) {
-        switch (message.getMessageType()) {
-            case SYSTEM, PING, PONG, AUTH, PRESENCE, FRIEND_REQUEST, RECALL -> {
-                return true;
-            }
-            case TEXT, IMAGE, VIDEO, AUDIO, FILE, TEXT_AND_IMAGE -> {
-                String messageId = message.getMessageId();
-                if (messageId.isBlank()) {
-                    log.warn("消息投递已阻止：缺少消息标识，实时投递可能丢失");
-                    return false;
-                }
-                try {
-                    IMMessage stored = messages.findByMessageId(messageId);
-                    if (stored == null) {
-                        log.warn("消息投递已阻止：未找到持久化记录 messageId={}，实时投递可能丢失", messageId);
-                        return false;
-                    }
-                    return !Boolean.TRUE.equals(stored.getRecalled());
-                } catch (RuntimeException e) {
-                    log.error("消息撤回状态查询失败，已阻止正文投递 messageId={}；广播模式可能丢失实时投递", messageId, e);
-                    return false;
-                }
-            }
-            default -> {
-                log.warn("消息投递已阻止：未知消息类型 type={}", message.getMessageTypeValue());
-                return false;
-            }
+    public static boolean isBody(ChatMessage.MsgBody message) {
+        return switch (message.getMessageType()) {
+            case TEXT, IMAGE, VIDEO, AUDIO, FILE, TEXT_AND_IMAGE -> true;
+            default -> false;
+        };
+    }
+
+    public Set<String> visibleTargets(ChatMessage.MsgBody message) {
+        if (isBody(message)) {
+            String id = message.getMessageId();
+            if (id.isBlank()) throw new IllegalArgumentException("缺少正文消息标识");
+            IMMessage stored = messages.findDeliveryRoute(id);
+            if (stored == null) throw new IllegalStateException("未找到持久化消息: " + id);
+            if (Boolean.TRUE.equals(stored.getRecalled())) return Set.of();
+            if (!matchesRoute(message, stored)) throw new IllegalStateException("正文消息路由不匹配: " + id);
+            if (!message.getIsGroup() && !activeSingleChat(stored)) return Set.of();
+        } else if (message.getMessageType() == ChatMessage.MessageType.UNRECOGNIZED) {
+            return Set.of();
+        }
+        if (message.getIsGroup()) {
+            var info = message.getGroupChatInfo();
+            return groups.activeMembers(info.getGroupId(), info.getChatId());
+        }
+        String target = message.getSingleChatInfo().getUser2Id();
+        return target.isBlank() ? Set.of() : Set.of(target);
+    }
+
+    private boolean matchesRoute(ChatMessage.MsgBody message, IMMessage stored) {
+        if (!message.getMessageType().name().equals(stored.getMessageType())
+                || !message.getSender().getUserId().equals(stored.getSenderId())
+                || !Boolean.valueOf(message.getIsGroup()).equals(stored.getIsGroup())) return false;
+        if (message.getIsGroup()) {
+            var info = message.getGroupChatInfo();
+            return info.getChatId().equals(stored.getChatId()) && info.getGroupId().equals(stored.getGroupId());
+        }
+        var info = message.getSingleChatInfo();
+        return info.getChatId().equals(stored.getChatId()) && info.getUser1Id().equals(stored.getSenderId())
+                && info.getUser2Id().equals(stored.getTargetUserId());
+    }
+
+    private boolean activeSingleChat(IMMessage stored) {
+        ImSingleChat chat = singleChats.selectOne(new LambdaQueryWrapper<ImSingleChat>()
+                .eq(ImSingleChat::getChatId, stored.getChatId()).eq(ImSingleChat::getIsDeleted, false));
+        String sender = stored.getSenderId();
+        String target = stored.getTargetUserId();
+        return chat != null && ((sender.equals(chat.getUser1Id()) && target.equals(chat.getUser2Id()))
+                || (sender.equals(chat.getUser2Id()) && target.equals(chat.getUser1Id())));
+    }
+
+    public void deliverLocal(ChatMessage.MsgBody message) {
+        send(message, visibleTargets(message));
+    }
+
+    /** MQ 头或之前的路由快照只能缩小接收范围，不能作为授权依据。 */
+    public void deliverLocal(ChatMessage.MsgBody message, Set<String> candidates) {
+        if (candidates.isEmpty()) return;
+        Set<String> allowed = visibleTargets(message);
+        send(message, candidates.stream().filter(allowed::contains).toList());
+    }
+
+    private void send(ChatMessage.MsgBody message, Collection<String> users) {
+        if (isBody(message)) {
+            sessions.sendChatBody(users, message);
+        } else {
+            users.forEach(user -> sessions.sendToUser(user, message));
         }
     }
 }

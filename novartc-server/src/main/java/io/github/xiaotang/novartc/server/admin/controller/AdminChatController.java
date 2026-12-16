@@ -1,5 +1,7 @@
 package io.github.xiaotang.novartc.server.admin.controller;
 
+import io.github.xiaotang.novartc.common.exception.BusinessException;
+import io.github.xiaotang.novartc.common.result.ResultCode;
 import io.github.xiaotang.novartc.server.admin.annotation.AdminPermission;
 import io.github.xiaotang.novartc.server.admin.dto.AdminChatHistoryQuery;
 import io.github.xiaotang.novartc.server.admin.service.AdminConsoleService;
@@ -7,6 +9,7 @@ import io.github.xiaotang.novartc.server.config.AdminContextHolder;
 import io.github.xiaotang.novartc.server.dto.ChatHistoryPageVO;
 import io.github.xiaotang.novartc.server.dto.ChatInfoVO;
 import io.github.xiaotang.novartc.server.dto.ContactVO;
+import io.github.xiaotang.novartc.server.service.ReliableChatDispatch;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -20,6 +23,16 @@ import java.util.List;
 @RequiredArgsConstructor
 public class AdminChatController {
     private final AdminConsoleService adminConsoleService;
+    private final ReliableChatDispatch reliableDispatch;
+
+    /** 超级管理员按服务端消息编号重放一条死信，返回是否实际入队。 */
+    @PostMapping("/dispatch/{messageId}/replay")
+    @AdminPermission("message:audit")
+    public boolean replayDispatch(@PathVariable("messageId") String messageId) {
+        if (!AdminContextHolder.isSuperAdmin()) throw new BusinessException(ResultCode.FORBIDDEN);
+        if (!messageId.matches("[0-9]{1,20}")) throw new BusinessException(ResultCode.PARAM_ERROR);
+        return reliableDispatch.replay(messageId, AdminContextHolder.getUserId());
+    }
 
     /**
      * 查询后台可见的会话台账。

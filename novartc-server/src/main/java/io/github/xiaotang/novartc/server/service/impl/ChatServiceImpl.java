@@ -40,6 +40,9 @@ import io.github.xiaotang.novartc.server.util.MinioUtil;
 import io.github.xiaotang.novartc.server.util.MinioUrlResolver;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -436,10 +439,17 @@ public class ChatServiceImpl implements ChatService {
             throw new BusinessException(ResultCode.PARAM_ERROR.code(), "已超过撤回时限");
         }
 
-        removeRecalledMessageFile(message);
-
+        // 不用读取时的旧文档覆盖并发租约；撤回同时取消待分发及死信任务。
+        Query active = Query.query(Criteria.where("message_id").is(messageId).and("recalled").ne(true));
+        if (imMessageRepository.updateOne(active, new Update().set("recalled", true).unset("dispatch")) == 0) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.code(), "消息已被撤回");
+        }
         message.setRecalled(Boolean.TRUE);
-        imMessageRepository.save(message);
+        try {
+            removeRecalledMessageFile(message);
+        } catch (RuntimeException ignored) {
+            logger.warn("撤回消息附件清理失败: 消息={}", messageId);
+        }
         try {
             hermesService.onRecalled(chatId, messageId);
         } catch (RuntimeException ignored) {

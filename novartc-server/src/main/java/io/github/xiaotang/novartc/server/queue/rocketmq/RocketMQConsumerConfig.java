@@ -19,12 +19,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -34,6 +36,7 @@ import java.util.stream.Collectors;
  * @description
  */
 @Configuration
+@ConditionalOnProperty(prefix = "rocketmq", name = "enabled", havingValue = "true")
 public class RocketMQConsumerConfig {
     private final Logger logger = LoggerFactory.getLogger(RocketMQConsumerConfig.class);
     private final RocketMQHeader headers = new RocketMQHeader();
@@ -49,8 +52,6 @@ public class RocketMQConsumerConfig {
     private LocalSessionDispatcher localSessionDispatcher;
     @Autowired
     private ChatDeliveryGuard chatDeliveryGuard;
-    @Autowired
-    private io.github.xiaotang.novartc.server.service.GroupManagementService groups;
 
     private DefaultMQPushConsumer chatConsumer;
     private DefaultMQPushConsumer presenceConsumer;
@@ -58,37 +59,30 @@ public class RocketMQConsumerConfig {
 
     @Bean
     public DefaultMQPushConsumer chatMessageConsumer() throws Exception {
-        chatConsumer = new DefaultMQPushConsumer(imConfigProperties.getChatConsumerGroup());
+        // 广播模式不回投失败消息；每个实例独立消费组，重启沿用同一实例的进度和重试队列。
+        String instanceId = instanceIdProvider.getInstanceId();
+        String group = imConfigProperties.getChatConsumerGroup() + "-" + UUID.nameUUIDFromBytes(instanceId.getBytes(StandardCharsets.UTF_8));
+        chatConsumer = new DefaultMQPushConsumer(group);
         chatConsumer.setNamesrvAddr(nameServer);
         chatConsumer.setConsumeFromWhere(ConsumeFromWhere.CONSUME_FROM_LAST_OFFSET);
-        // chatConsumer.setMessageModel(MessageModel.CLUSTERING);
-        chatConsumer.setMessageModel(MessageModel.BROADCASTING);
+        chatConsumer.setMessageModel(MessageModel.CLUSTERING);
+        chatConsumer.setConsumeMessageBatchMaxSize(1);
 
-        // 动态订阅：Tag 为当前实例 ID
-        String instanceId = instanceIdProvider.getInstanceId();
         // 精确路由：只订阅本实例标签与兜底标签，Broker 侧过滤，避免全量广播
         chatConsumer.subscribe(imConfigProperties.getChatTopic(), instanceId + " || " + headers.getFallbackTag());
-        logger.info("RocketMQ 会话消息消费者订阅完成: topic={}, group={}, tags={} || {}", imConfigProperties.getChatTopic(), imConfigProperties.getChatConsumerGroup(), instanceId, headers.getFallbackTag());
+        logger.info("RocketMQ 会话消息消费者订阅完成: topic={}, group={}, tags={} || {}", imConfigProperties.getChatTopic(), group, instanceId, headers.getFallbackTag());
 
         chatConsumer.registerMessageListener((MessageListenerConcurrently) (msgList, context) -> {
             for (MessageExt msg : msgList) {
                 try {
                     ChatMessage.MsgBody msgBody = ChatMessage.MsgBody.parseFrom(msg.getBody());
-                    String msgId = msg.getProperty(headers.getMsgId());
                     String userStr = msg.getProperty(headers.getTargetUserId());
-                    Set<String> targetUserId = Arrays.stream(userStr.split(",")).collect(Collectors.toSet());
-                    targetUserId = targetUserId.stream().filter(localSessionDispatcher::isLocalChannel).collect(Collectors.toSet());
-                    if (msgBody.getIsGroup()) {
-                        if (!msgBody.hasGroupChatInfo()) continue;
-                        targetUserId.retainAll(groups.activeMembers(msgBody.getGroupChatInfo().getGroupId(), msgBody.getGroupChatInfo().getChatId()));
-                    }
-                    for (String userId : targetUserId) {
-                        if (chatDeliveryGuard.mayDeliver(msgBody)) {
-                            localSessionDispatcher.sendToUser(userId, msgBody);
-                        }
-                    }
+                    Set<String> targets = Arrays.stream(userStr.split(","))
+                            .filter(localSessionDispatcher::isLocalChannel).collect(Collectors.toSet());
+                    chatDeliveryGuard.deliverLocal(msgBody, targets);
                 } catch (Exception e) {
-                    logger.error("RocketMQ 会话消息消费失败", e);
+                    logger.error("RocketMQ 会话消息消费失败: messageId={}, retry={}",
+                            msg.getProperty(headers.getMsgId()), msg.getReconsumeTimes(), e);
                     return ConsumeConcurrentlyStatus.RECONSUME_LATER;
                 }
             }
