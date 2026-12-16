@@ -38,6 +38,8 @@ public class RegisterService {
      */
     public void register(RegisterDTO dto) {
         validate(dto);
+        // 邮箱选填：空字符串统一存为 NULL，避免唯一索引把多个空邮箱判成重复
+        dto.setEmail(StringUtils.trimToNull(dto.getEmail()));
         ImUser existingByUserNum = imUserService.selectByUserNum(dto.getUserNum());
         if (existingByUserNum != null) {
             // 同一份注册信息重复提交（双击、请求重放等）视为幂等成功，避免“已注册成功却提示失败”。
@@ -110,7 +112,9 @@ public class RegisterService {
         if (StringUtils.isBlank(dto.getPassword()) || dto.getPassword().length() < minPasswordLength) {
             throw new BusinessException(ResultCode.PARAM_ERROR.code(), "密码长度不能少于6位");
         }
-        if (StringUtils.isBlank(dto.getEmail()) || !EMAIL_PATTERN.matcher(dto.getEmail()).matches()) {
+        // 邮箱非必填，仅填写了才校验格式
+        if (StringUtils.isNotBlank(dto.getEmail())
+                && !EMAIL_PATTERN.matcher(dto.getEmail().trim()).matches()) {
             throw new BusinessException(ResultCode.PARAM_ERROR.code(), "邮箱格式不正确");
         }
     }
