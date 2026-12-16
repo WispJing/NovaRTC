@@ -9,27 +9,6 @@ networks:
     driver: bridge
 
 services:
-  # 桌面更新源：只挂载发布目录，不挂载源码、签名私钥或打包暂存目录。
-  web-updates:
-    image: nginxinc/nginx-unprivileged:stable-alpine
-    restart: unless-stopped
-    ports:
-      - "${WEB_UPDATES_BIND_IP:-0.0.0.0}:${WEB_UPDATES_PORT:-7011}:8080"
-    volumes:
-      - ./nginx/web-updates.conf:/etc/nginx/conf.d/default.conf:ro
-      - ${WEB_UPDATES_DIR:-../../NovaRTCWeb/web-distribution}:/srv/updates:ro
-    read_only: true
-    tmpfs:
-      - /tmp:size=16m,mode=1777
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-
   # Hermes 记忆依赖：启用 memory profile 时启动；Qdrant 仅内部网络，不发布宿主端口。
   hermes-qdrant:
     profiles: ["memory"]
