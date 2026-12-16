@@ -34,5 +34,6 @@ public class ChatInfoVO {
     private Instant lastMessageTime;
     private Integer unreadCount;
     private boolean muted;
+    private boolean pinned;
     private List<String> unreadMentionMessageIds = List.of();
 }

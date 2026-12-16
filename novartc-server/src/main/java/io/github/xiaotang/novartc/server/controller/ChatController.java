@@ -6,6 +6,7 @@ import io.github.xiaotang.novartc.server.dto.ChatHistorySyncPage;
 import io.github.xiaotang.novartc.server.dto.ChatHistorySyncRequest;
 import io.github.xiaotang.novartc.server.dto.ChatInfoVO;
 import io.github.xiaotang.novartc.server.dto.ChatMuteRequest;
+import io.github.xiaotang.novartc.server.dto.ChatPinRequest;
 import io.github.xiaotang.novartc.server.dto.ChatReadRequest;
 import io.github.xiaotang.novartc.server.dto.ChatReadIdsRequest;
 import io.github.xiaotang.novartc.server.dto.ChatRecallRequest;
@@ -39,6 +40,12 @@ public class ChatController {
     @PostMapping("/mute")
     public boolean setMuted(@RequestBody ChatMuteRequest request) {
         return chatService.setMuted(request.chatId(), request.muted());
+    }
+
+    /** 设置当前用户在指定会话的置顶状态。 */
+    @PostMapping("/pin")
+    public boolean setPinned(@RequestBody ChatPinRequest request) {
+        return chatService.setPinned(request.chatId(), request.pinned());
     }
 
     /**

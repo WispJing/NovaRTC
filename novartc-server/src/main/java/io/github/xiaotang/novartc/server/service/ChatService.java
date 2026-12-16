@@ -19,6 +19,9 @@ public interface ChatService {
     /** 更新当前账号的会话免打扰状态并返回保存后的值。 */
     boolean setMuted(String chatId, Boolean muted);
 
+    /** 更新当前账号的会话置顶状态并返回保存后的值。 */
+    boolean setPinned(String chatId, Boolean pinned);
+
     /**
      * 分页查询指定会话的历史消息。
      */

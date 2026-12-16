@@ -175,8 +175,11 @@ public class ChatServiceImpl implements ChatService {
         }
 
         if (!result.isEmpty()) {
-            Set<String> mutedChatIds = chatNotificationPreferencesRepository.findMutedChatIds(currentUserId);
-            result.forEach(chat -> chat.setMuted(mutedChatIds.contains(chat.getChatId())));
+            var preferences = chatNotificationPreferencesRepository.findByUserId(currentUserId);
+            result.forEach(chat -> {
+                chat.setMuted(preferences.mutedChatIds().contains(chat.getChatId()));
+                chat.setPinned(preferences.pinnedChatIds().contains(chat.getChatId()));
+            });
         }
         fillChatSummaries(result, currentUserId);
         fillUnreadMentions(result, currentUserId);
@@ -198,6 +201,23 @@ public class ChatServiceImpl implements ChatService {
         boolean saved = chatNotificationPreferencesRepository.setMuted(currentUserId, access.chatId(), muted);
         realtimeEvents.afterCommit(() -> realtimeEvents.send(currentUserId, "preference",
                 Map.of("chatId", access.chatId(), "muted", saved)));
+        return saved;
+    }
+
+    @Override
+    public boolean setPinned(String chatId, Boolean pinned) {
+        if (StringUtils.isBlank(chatId)) {
+            throw new ApplicationException("会话标识不能为空");
+        }
+        if (pinned == null) {
+            throw new ApplicationException("置顶状态不能为空");
+        }
+        String currentUserId = UserContextHolder.getUserId();
+        ChatAccess access = validateChatAccess(chatId, currentUserId);
+        boolean saved = chatNotificationPreferencesRepository.setPinned(currentUserId, access.chatId(), pinned);
+        // 旧客户端会把所有 preference 事件当成免打扰变更。
+        realtimeEvents.afterCommit(() -> realtimeEvents.send(currentUserId, "pin",
+                Map.of("chatId", access.chatId(), "pinned", saved)));
         return saved;
     }
 
