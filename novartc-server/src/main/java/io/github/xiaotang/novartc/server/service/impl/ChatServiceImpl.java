@@ -14,6 +14,7 @@ import io.github.xiaotang.novartc.server.dto.ChatHistorySyncRequest;
 import io.github.xiaotang.novartc.server.dto.ChatHistoryVO;
 import io.github.xiaotang.novartc.server.dto.ChatInfoVO;
 import io.github.xiaotang.novartc.server.dto.ChatMessageStatusVO;
+import io.github.xiaotang.novartc.server.entity.mongodb.DispatchFields;
 import io.github.xiaotang.novartc.server.entity.mongodb.IMMessage;
 import io.github.xiaotang.novartc.server.hermes.application.HermesService;
 import io.github.xiaotang.novartc.server.entity.mysql.ImFile;
@@ -440,8 +441,9 @@ public class ChatServiceImpl implements ChatService {
         }
 
         // 不用读取时的旧文档覆盖并发租约；撤回同时取消待分发及死信任务。
-        Query active = Query.query(Criteria.where("message_id").is(messageId).and("recalled").ne(true));
-        if (imMessageRepository.updateOne(active, new Update().set("recalled", true).unset("dispatch")) == 0) {
+        Query active = Query.query(Criteria.where(DispatchFields.MESSAGE_ID).is(messageId).and(DispatchFields.RECALLED).ne(true));
+        Update recall = new Update().set(DispatchFields.RECALLED, true).unset(DispatchFields.DISPATCH);
+        if (imMessageRepository.updateOne(active, recall) == 0) {
             throw new BusinessException(ResultCode.PARAM_ERROR.code(), "消息已被撤回");
         }
         message.setRecalled(Boolean.TRUE);

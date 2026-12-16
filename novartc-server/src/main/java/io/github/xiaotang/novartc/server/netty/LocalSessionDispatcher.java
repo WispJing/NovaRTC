@@ -6,6 +6,8 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.util.AttributeKey;
+import jakarta.annotation.PostConstruct;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
 
@@ -25,10 +27,12 @@ import java.util.stream.Collectors;
  */
 @Component
 public class LocalSessionDispatcher {
-    private static final AttributeKey<Map<String, ChannelFuture>> CHAT_WRITES =
+    private final AttributeKey<Map<String, ChannelFuture>> chatWrites =
             AttributeKey.valueOf(LocalSessionDispatcher.class, "chatWrites");
-    private static final int RECENT_WRITES = 256;
-    private static final long WRITE_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(5);
+    @Value("${im.dispatch.recent-writes:256}")
+    private int recentWrites;
+    @Value("${im.dispatch.write-timeout-seconds:5}")
+    private int writeTimeoutSeconds;
     private final Map<String, Set<Channel>> userChannels = new ConcurrentHashMap<>();
     private final Map<String, Set<String>> groupMembers = new ConcurrentHashMap<>();
     private final Map<String, Channel> tokenChannels = new ConcurrentHashMap<>();
@@ -36,6 +40,13 @@ public class LocalSessionDispatcher {
      * 当前已认证连接数，用于连接上限保护与监控指标
      */
     private final AtomicInteger connectionCount = new AtomicInteger(0);
+
+    @PostConstruct
+    void validateWriteSettings() {
+        if (recentWrites <= 0 || writeTimeoutSeconds <= 0) {
+            throw new IllegalArgumentException("im.dispatch.recent-writes 和 write-timeout-seconds 必须为正数");
+        }
+    }
 
     public void bindChannel(String userId, String token, Channel channel) {
         channel.attr(NettyAttributes.USER_ID).set(userId);
@@ -118,7 +129,7 @@ public class LocalSessionDispatcher {
 
     /** 仅正文任务和 MQ 消费线程调用。先并行提交全部写入，再共用一个超时预算，不等待客户端 ACK。 */
     public void sendChatBody(Collection<String> users, ChatMessage.MsgBody message) {
-        long deadline = System.nanoTime() + WRITE_TIMEOUT_NANOS;
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(writeTimeoutSeconds);
         var writes = new ArrayList<ChannelFuture>();
         for (String user : users) {
             for (Channel channel : userChannels.getOrDefault(user, Set.of())) {
@@ -137,7 +148,7 @@ public class LocalSessionDispatcher {
 
     /** 同一连接的并发重试复用在途写入；写失败允许重试，成功仅在有限窗口内去重。 */
     private ChannelFuture writeOnce(Channel channel, ChatMessage.MsgBody message) {
-        var attribute = channel.attr(CHAT_WRITES);
+        var attribute = channel.attr(chatWrites);
         if (attribute.get() == null) attribute.setIfAbsent(new LinkedHashMap<>());
         Map<String, ChannelFuture> recent = attribute.get();
         synchronized (recent) {
@@ -150,7 +161,7 @@ public class LocalSessionDispatcher {
             }
             ChannelFuture write = channel.writeAndFlush(message);
             recent.put(id, write);
-            if (recent.size() > RECENT_WRITES) recent.remove(recent.keySet().iterator().next());
+            if (recent.size() > recentWrites) recent.remove(recent.keySet().iterator().next());
             return write;
         }
     }

@@ -24,7 +24,7 @@ import java.util.List;
 public class IMMessage {
     @MongoId
     private String id;
-    @Field("message_id")
+    @Field(DispatchFields.MESSAGE_ID)
     private String messageId;
     @Field("chat_seq")
     private long chatSeq;
@@ -66,18 +66,19 @@ public class IMMessage {
     private List<String> mentionUserIds;
     @Field("mention_all")
     private Boolean mentionAll;
-    @Field("recalled")
+    @Field(DispatchFields.RECALLED)
     private Boolean recalled;
 
     @JsonIgnore
+    @Field(DispatchFields.DISPATCH)
     private Dispatch dispatch;
 
     /** 只记录调度元数据，正文和附件复用同一文档的持久化快照。 */
-    public record Dispatch(String status, int attempts, Instant nextRetryAt, Instant leaseUntil,
+    public record Dispatch(DispatchStatus status, int attempts, Instant nextRetryAt, Instant leaseUntil,
                            String leaseOwner, long leaseVersion, String lastError) {
         public static Dispatch pending(Instant now) {
             // 留给入库回显和即时分发的窗口；进程退出后不依赖内存事件恢复。
-            return new Dispatch("PENDING", 0, now.plusSeconds(3), null, null, 0, null);
+            return new Dispatch(DispatchStatus.PENDING, 0, now.plusSeconds(3), null, null, 0, null);
         }
     }
 }
