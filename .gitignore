@@ -39,6 +39,7 @@ build/
 ### Mac OS ###
 .DS_Store
 
+/docker/.env
 /docker/mongodb/data/*
 !/docker/mongodb/data/.gitkeep
 /docker/redis/data/*
