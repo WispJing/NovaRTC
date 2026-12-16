@@ -8,6 +8,7 @@ import io.github.xiaotang.novartc.server.dto.RegisterDTO;
 import io.github.xiaotang.novartc.server.entity.mysql.ImUser;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 import java.util.regex.Pattern;
@@ -37,10 +38,19 @@ public class RegisterService {
      */
     public void register(RegisterDTO dto) {
         validate(dto);
-        if (imUserService.selectByUserNum(dto.getUserNum()) != null) {
+        ImUser existingByUserNum = imUserService.selectByUserNum(dto.getUserNum());
+        if (existingByUserNum != null) {
+            // 同一份注册信息重复提交（双击、请求重放等）视为幂等成功，避免“已注册成功却提示失败”。
+            if (isSameRegistration(existingByUserNum, dto)) {
+                return;
+            }
             throw new BusinessException(ResultCode.REGISTER_USER_NUM_EXISTS);
         }
-        if (imUserService.selectByEmail(dto.getEmail()) != null) {
+        ImUser existingByEmail = imUserService.selectByEmail(dto.getEmail());
+        if (existingByEmail != null) {
+            if (isSameRegistration(existingByEmail, dto)) {
+                return;
+            }
             throw new BusinessException(ResultCode.REGISTER_EMAIL_EXISTS);
         }
 
@@ -52,7 +62,36 @@ public class RegisterService {
         user.setEmail(dto.getEmail());
         user.setIsAdmin(false);
         user.setIsDeleted(false);
-        imUserService.save(user);
+        try {
+            imUserService.save(user);
+        } catch (DuplicateKeyException e) {
+            // 唯一索引兜底并发注册：另一个相同请求已先写入则幂等成功，否则返回明确的业务错误。
+            ImUser concurrentByUserNum = imUserService.selectByUserNum(dto.getUserNum());
+            if (concurrentByUserNum != null) {
+                if (isSameRegistration(concurrentByUserNum, dto)) {
+                    return;
+                }
+                throw new BusinessException(ResultCode.REGISTER_USER_NUM_EXISTS);
+            }
+            ImUser concurrentByEmail = imUserService.selectByEmail(dto.getEmail());
+            if (concurrentByEmail != null) {
+                if (isSameRegistration(concurrentByEmail, dto)) {
+                    return;
+                }
+                throw new BusinessException(ResultCode.REGISTER_EMAIL_EXISTS);
+            }
+            throw new BusinessException(ResultCode.REGISTER_USER_NUM_EXISTS);
+        }
+    }
+
+    /**
+     * 判断已有用户与本次注册信息是否完全一致，用于处理重复提交。
+     */
+    private boolean isSameRegistration(ImUser existing, RegisterDTO dto) {
+        return StringUtils.equals(existing.getUserNum(), dto.getUserNum())
+                && StringUtils.equals(existing.getUsername(), dto.getUsername())
+                && StringUtils.equals(existing.getEmail(), dto.getEmail())
+                && StringUtils.equals(existing.getPassword(), MD5Util.md5(dto.getPassword()));
     }
 
     /**
