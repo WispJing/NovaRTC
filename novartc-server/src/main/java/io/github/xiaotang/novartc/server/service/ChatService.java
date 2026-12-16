@@ -4,6 +4,7 @@ import io.github.xiaotang.novartc.server.dto.ChatInfoVO;
 import io.github.xiaotang.novartc.server.dto.ChatHistoryPageVO;
 import io.github.xiaotang.novartc.server.dto.ChatHistorySyncPage;
 import io.github.xiaotang.novartc.server.dto.ChatHistorySyncRequest;
+import io.github.xiaotang.novartc.server.dto.ChatMessageStatusVO;
 
 import java.util.List;
 
@@ -34,6 +35,9 @@ public interface ChatService {
 
     /** 按服务端序号补齐新消息或核对本地缓存页。 */
     ChatHistorySyncPage historySync(ChatHistorySyncRequest request);
+
+    /** 按请求顺序核对当前用户在指定会话发送的消息。 */
+    List<ChatMessageStatusVO> messageStatus(String chatId, List<String> clientMessageIds);
 
     /**
      * 将指定会话中的未读消息标记为已读。

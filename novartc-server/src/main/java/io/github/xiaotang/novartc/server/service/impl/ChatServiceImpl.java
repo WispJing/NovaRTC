@@ -13,6 +13,7 @@ import io.github.xiaotang.novartc.server.dto.ChatHistorySyncPage;
 import io.github.xiaotang.novartc.server.dto.ChatHistorySyncRequest;
 import io.github.xiaotang.novartc.server.dto.ChatHistoryVO;
 import io.github.xiaotang.novartc.server.dto.ChatInfoVO;
+import io.github.xiaotang.novartc.server.dto.ChatMessageStatusVO;
 import io.github.xiaotang.novartc.server.entity.mongodb.IMMessage;
 import io.github.xiaotang.novartc.server.hermes.application.HermesService;
 import io.github.xiaotang.novartc.server.entity.mysql.ImFile;
@@ -34,6 +35,7 @@ import io.github.xiaotang.novartc.server.service.IImGroupMemberService;
 import io.github.xiaotang.novartc.server.service.IImSingleChatService;
 import io.github.xiaotang.novartc.server.service.IImUserService;
 import io.github.xiaotang.novartc.server.service.RealtimeEventService;
+import io.github.xiaotang.novartc.server.util.ClientMessageKey;
 import io.github.xiaotang.novartc.server.util.MinioUtil;
 import io.github.xiaotang.novartc.server.util.MinioUrlResolver;
 import lombok.RequiredArgsConstructor;
@@ -63,6 +65,7 @@ import java.util.stream.Collectors;
 public class ChatServiceImpl implements ChatService {
     private static final Logger logger = LoggerFactory.getLogger(ChatServiceImpl.class);
     private final int readBatchSize = 1000;
+    private final int messageStatusBatchSize = 100;
 
     /**
      * 撤回时限（分钟）
@@ -232,6 +235,30 @@ public class ChatServiceImpl implements ChatService {
     @Override
     public ChatHistoryPageVO historySnapshot(String chatId, Long beforeChatSeq, Integer limit) {
         return queryHistory(chatId, beforeChatSeq, limit, false);
+    }
+
+    @Override
+    public List<ChatMessageStatusVO> messageStatus(String chatId, List<String> clientMessageIds) {
+        if (StringUtils.isBlank(chatId) || clientMessageIds == null || clientMessageIds.isEmpty()
+                || clientMessageIds.size() > messageStatusBatchSize) {
+            throw new ApplicationException("会话无效或消息标识数量不在 1 至 " + messageStatusBatchSize + " 之间");
+        }
+        String userId = UserContextHolder.getUserId();
+        List<String> documentIds = clientMessageIds.stream().distinct()
+                .map(id -> ClientMessageKey.documentId(userId, id)).toList();
+        ChatAccess access = validateChatAccess(chatId, userId);
+        // 只按本人、会话和幂等键确认入库，不重新计算原帧指纹；查询异常不能降级为未找到。
+        Map<String, IMMessage> results = imMessageRepository.findSendResults(access.chatId(), userId, documentIds)
+                .stream().collect(Collectors.toMap(IMMessage::getClientMessageId, Function.identity()));
+        return clientMessageIds.stream().map(id -> {
+            IMMessage message = results.get(id);
+            if (message == null) {
+                return new ChatMessageStatusVO(id, ChatMessageStatusVO.Status.NOT_FOUND, null, null);
+            }
+            ChatMessageStatusVO.Status status = Boolean.TRUE.equals(message.getRecalled())
+                    ? ChatMessageStatusVO.Status.RECALLED : ChatMessageStatusVO.Status.SENT;
+            return new ChatMessageStatusVO(id, status, message.getMessageId(), message.getChatSeq());
+        }).toList();
     }
 
     @Override

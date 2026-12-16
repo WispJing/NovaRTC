@@ -5,6 +5,8 @@ import io.github.xiaotang.novartc.server.dto.ChatHistoryRequest;
 import io.github.xiaotang.novartc.server.dto.ChatHistorySyncPage;
 import io.github.xiaotang.novartc.server.dto.ChatHistorySyncRequest;
 import io.github.xiaotang.novartc.server.dto.ChatInfoVO;
+import io.github.xiaotang.novartc.server.dto.ChatMessageStatusRequest;
+import io.github.xiaotang.novartc.server.dto.ChatMessageStatusVO;
 import io.github.xiaotang.novartc.server.dto.ChatMuteRequest;
 import io.github.xiaotang.novartc.server.dto.ChatPinRequest;
 import io.github.xiaotang.novartc.server.dto.ChatReadRequest;
@@ -62,6 +64,12 @@ public class ChatController {
     @PostMapping("/history/snapshot")
     public ChatHistoryPageVO historySnapshot(@RequestBody ChatHistoryRequest request) {
         return chatService.historySnapshot(request.getChatId(), request.getBeforeChatSeq(), request.getLimit());
+    }
+
+    /** 仅核对本人消息的持久化结果，不改变已读状态。 */
+    @PostMapping("/message/status")
+    public List<ChatMessageStatusVO> messageStatus(@RequestBody ChatMessageStatusRequest request) {
+        return chatService.messageStatus(request.chatId(), request.clientMessageIds());
     }
 
     /** 客户端按会话增量同步，不产生已读回执。 */

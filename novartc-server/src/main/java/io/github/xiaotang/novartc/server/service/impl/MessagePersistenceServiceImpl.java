@@ -19,6 +19,7 @@ import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.github.xiaotang.novartc.server.repository.mongodb.IMMessageRepository;
 import io.github.xiaotang.novartc.server.service.ChatSeqService;
 import io.github.xiaotang.novartc.server.service.MessagePersistenceService;
+import io.github.xiaotang.novartc.server.util.ClientMessageKey;
 import io.github.xiaotang.novartc.server.util.MinioUrlResolver;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -73,14 +74,11 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
     public PersistResult persistOnce(ChatMessage.MsgBody message, String authenticatedUserId) {
         validateSend(message, authenticatedUserId);
         String key = message.getClientMessageId();
-        if (!key.isEmpty() && !key.matches("[A-Za-z0-9_-]{1,128}")) {
-            throw new ApplicationException("无效的客户端消息标识");
-        }
-        String id = key.isEmpty() ? null : "client-" + hash((authenticatedUserId + "\n" + key).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String id = key.isEmpty() ? null : ClientMessageKey.documentId(authenticatedUserId, key);
         // 不信任客户端声明的服务器 ID 或发送者展示信息；其余请求内容必须完全一致。
         ChatMessage.MsgBody canonical = message.toBuilder().clearMessageId().clearClientMessageId()
                 .setSender(ChatMessage.User.newBuilder().setUserId(authenticatedUserId)).build();
-        String fingerprint = hash(canonical.toByteArray());
+        String fingerprint = ClientMessageKey.sha256(canonical.toByteArray());
         IMMessage existing = id == null ? null : imMessageRepository.findById(id);
         if (existing == null) {
             validateReferences(message, authenticatedUserId);
@@ -124,14 +122,6 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
                 .clearMentionSpans()
                 .addAllMentionSpans(message.getMentionSpansCount() == 0 ? List.of() : readMentionSpans(existing))
                 .build(), false);
-    }
-
-    private String hash(byte[] bytes) {
-        try {
-            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     @Override

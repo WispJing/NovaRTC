@@ -33,6 +33,14 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
     }
 
     @Override
+    public List<IMMessage> findSendResults(String chatId, String senderId, List<String> documentIds) {
+        Query query = Query.query(Criteria.where("_id").in(documentIds)
+                .and("chat_id").is(chatId).and("sender_id").is(senderId));
+        query.fields().include("client_message_id", "message_id", "chat_seq", "recalled");
+        return find(query);
+    }
+
+    @Override
     public List<IMMessage> findHistory(String chatId, Long beforeChatSeq, int limit) {
         Criteria criteria = Criteria.where("chat_id").is(chatId);
         if (beforeChatSeq != null) {
