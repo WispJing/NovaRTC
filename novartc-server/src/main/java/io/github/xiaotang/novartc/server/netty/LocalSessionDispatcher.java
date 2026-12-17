@@ -115,6 +115,10 @@ public class LocalSessionDispatcher {
         }
         channels.stream()
                 .filter(Channel::isActive)
+                // 老客户端可能把未知类型当成聊天正文，仅给声明支持的连接发送回执。
+                .filter(channel -> !(msg instanceof ChatMessage.MsgBody body)
+                        || body.getMessageType() != ChatMessage.MessageType.DELIVERY_ACK
+                        || Boolean.TRUE.equals(channel.attr(NettyAttributes.DELIVERY_ACK_SUPPORTED).get()))
                 .forEach(channel -> {
                     // 背压保护：写缓冲拥塞说明客户端消费过慢，直接断开防止缓冲无限堆积
                     if (!channel.isWritable()) {

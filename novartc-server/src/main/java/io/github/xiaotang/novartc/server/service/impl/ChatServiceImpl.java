@@ -50,6 +50,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -58,6 +59,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -70,6 +72,7 @@ public class ChatServiceImpl implements ChatService {
     private static final Logger logger = LoggerFactory.getLogger(ChatServiceImpl.class);
     private final int readBatchSize = 1000;
     private final int messageStatusBatchSize = 100;
+    private final int deliveryBatchSize = 100;
 
     /**
      * 撤回时限（分钟）
@@ -266,6 +269,40 @@ public class ChatServiceImpl implements ChatService {
     }
 
     @Override
+    public void confirmDelivery(String chatId, List<String> messageIds) {
+        if (StringUtils.isBlank(chatId) || chatId.length() > 128 || messageIds == null || messageIds.isEmpty()
+                || messageIds.size() > deliveryBatchSize
+                || messageIds.stream().anyMatch(id -> StringUtils.isBlank(id) || id.length() > 128)) {
+            throw new ApplicationException("会话或送达消息标识无效（每批最多" + deliveryBatchSize + "条）");
+        }
+        // TokenInterceptor 已验证 JWT 和 Redis 登录会话，不接受客户端指定的设备或收发人。
+        String recipient = UserContextHolder.getUserId();
+        String token = UserContextHolder.getToken();
+        if (StringUtils.isAnyBlank(recipient, token)) throw new BusinessException(ResultCode.UNAUTHORIZED);
+        ImSingleChat chat = accessibleSingleChat(chatId, recipient);
+        // 已删除、非成员、群聊均不写入也不透露存在性，避免旧队列永久阻塞。
+        if (chat == null || !chatId.equals(chat.getChatId())) return;
+        String sender = resolvePeerUserId(chat, recipient);
+        if (StringUtils.isBlank(sender) || recipient.equals(sender)) return;
+
+        var delivery = new IMMessage.Delivery(Instant.now(),
+                ClientMessageKey.sha256(token.getBytes(StandardCharsets.UTF_8)), UUID.randomUUID().toString());
+        List<String> confirmed = imMessageRepository.confirmDelivery(chatId, sender, recipient,
+                messageIds.stream().distinct().toList(), delivery);
+        if (confirmed.isEmpty()) return;
+        // 通知只更新发送方状态，不参与正文任务。离线或通知丢失时由历史快照和差量页纠正。
+        realtimeEvents.afterCommit(() -> chatDispatchService.dispatch(ChatMessage.MsgBody.newBuilder()
+                .setMessageType(ChatMessage.MessageType.DELIVERY_ACK)
+                .setMessageId("delivery:v1:" + delivery.batchId())
+                .setTimestamp(delivery.confirmedAt().toEpochMilli())
+                .setSender(ChatMessage.User.newBuilder().setUserId(recipient))
+                .setSingleChatInfo(ChatMessage.SingleChatInfo.newBuilder()
+                        .setChatId(chatId).setUser1Id(recipient).setUser2Id(sender))
+                .setDeliveryAck(ChatMessage.DeliveryAck.newBuilder().setChatId(chatId).addAllMessageIds(confirmed))
+                .build()));
+    }
+
+    @Override
     public ChatHistorySyncPage historySync(ChatHistorySyncRequest request) {
         String chatId = request.chatId();
         Long after = request.afterChatSeq();
@@ -291,7 +328,7 @@ public class ChatServiceImpl implements ChatService {
             boolean replyRecalled = record.getReplySummary() instanceof Map<?, ?> reply
                     && Boolean.TRUE.equals(reply.get("recalled"));
             return new ChatHistorySyncPage.Entry(record.getMessageId(), Long.toString(record.getChatSeq()),
-                    record.getRead(), record.getRecalled(), replyRecalled,
+                    record.getRead(), record.isDelivered(), record.getRecalled(), replyRecalled,
                     known.contains(record.getMessageId()) ? null : record);
         }).toList();
         return new ChatHistorySyncPage(chatId, messages.size() > limit, entries);
@@ -567,8 +604,8 @@ public class ChatServiceImpl implements ChatService {
     private record ChatAccess(String chatId, ImSingleChat singleChat) {
     }
 
-    private ChatAccess validateChatAccess(String chatId, String currentUserId) {
-        ImSingleChat singleChat = imSingleChatService.getOne(
+    private ImSingleChat accessibleSingleChat(String chatId, String currentUserId) {
+        return imSingleChatService.getOne(
                 new LambdaQueryWrapper<ImSingleChat>()
                         .eq(ImSingleChat::getChatId, chatId)
                         .eq(ImSingleChat::getIsDeleted, false)
@@ -577,6 +614,10 @@ public class ChatServiceImpl implements ChatService {
                                 .eq(ImSingleChat::getUser2Id, currentUserId))
                         .last("limit 1")
         );
+    }
+
+    private ChatAccess validateChatAccess(String chatId, String currentUserId) {
+        ImSingleChat singleChat = accessibleSingleChat(chatId, currentUserId);
         if (singleChat != null) {
             return new ChatAccess(singleChat.getChatId(), singleChat);
         }
@@ -617,6 +658,7 @@ public class ChatServiceImpl implements ChatService {
 
         if (StringUtils.equals(message.getSenderId(), currentUserId)) {
             vo.setClientMessageId(message.getClientMessageId());
+            vo.setDelivered(Boolean.FALSE.equals(message.getIsGroup()) && !vo.getRecalled() && message.getDelivery() != null);
             vo.setRead(Boolean.TRUE.equals(message.getIsGroup()) ? Boolean.FALSE : peerReadIds.contains(message.getMessageId()));
         } else {
             vo.setRead(currentUserReadIds.contains(message.getMessageId()));

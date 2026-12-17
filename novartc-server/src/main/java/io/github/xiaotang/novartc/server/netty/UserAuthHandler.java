@@ -89,6 +89,7 @@ public class UserAuthHandler extends SimpleChannelInboundHandler<ChatMessage.Msg
         }
 
         // 绑定用户 Channel
+        channel.attr(NettyAttributes.DELIVERY_ACK_SUPPORTED).set(auth.getDeliveryAckSupported());
         userChannelManager.bind(userId, token, channel);
 
         ChatAccessLog.log.info("用户鉴权通过: userNum={}", imUser.getUserNum());
@@ -114,6 +115,7 @@ public class UserAuthHandler extends SimpleChannelInboundHandler<ChatMessage.Msg
                         .setAuthMessage(
                                 ChatMessage.Auth.newBuilder()
                                         .setSuccess(isSuccess)
+                                        .setDeliveryAckSupported(isSuccess)
                                         .setMessage(message)
                                         .build()
                         )

@@ -29,6 +29,7 @@ public class ChatHistoryVO {
     private Object content;
     private Instant serverTime;
     private Instant clientTime;
+    private boolean delivered;
     private Boolean read;
     private Boolean recalled;
     @JsonInclude(JsonInclude.Include.NON_NULL)

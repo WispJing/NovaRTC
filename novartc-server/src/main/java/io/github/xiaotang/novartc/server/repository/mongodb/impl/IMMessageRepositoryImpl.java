@@ -7,6 +7,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.aggregation.Aggregation;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Repository;
 
 import java.util.ArrayList;
@@ -161,6 +162,23 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
         Query query = messagesInChat(chatId, messageIds);
         query.fields().include("message_id").include("sender_id");
         return find(query);
+    }
+
+    @Override
+    public List<String> confirmDelivery(String chatId, String senderId, String recipientId,
+                                        List<String> messageIds, IMMessage.Delivery delivery) {
+        // 每个文档原子判定路由、撤回与首个 ACK；并发设备不能覆盖先前的确认时间。
+        Query pending = messagesInChat(chatId, messageIds).addCriteria(Criteria.where("is_group").is(false)
+                .and("sender_id").is(senderId).and("target_user_id").is(recipientId)
+                .and("message_type").in("TEXT", "IMAGE", "TEXT_AND_IMAGE", "FILE", "VIDEO", "AUDIO")
+                .and("recalled").ne(true).and("delivery").is(null));
+        if (update(pending, new Update().set("delivery", delivery)) == 0) return List.of();
+
+        // updateMulti 只返回数量，以批次标识回查实际变更项，避免通知重复或无权确认的 ID。
+        Query changed = messagesInChat(chatId, messageIds).addCriteria(Criteria.where("delivery.batchId")
+                .is(delivery.batchId()).and("recalled").ne(true));
+        changed.fields().include("message_id").exclude("_id");
+        return find(changed).stream().map(IMMessage::getMessageId).toList();
     }
 
     @Override

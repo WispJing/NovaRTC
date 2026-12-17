@@ -48,6 +48,12 @@ public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgB
             return;
         }
 
+        // 客户端只允许通过鉴权后的 HTTP 接口确认送达，禁止在正文类型中夹带回执。
+        if (msgBody.hasDeliveryAck() || msgBody.getMessageType() == ChatMessage.MessageType.DELIVERY_ACK) {
+            WebSocketMsgHandler.sendSystemMessage(ctx, "送达回执帧仅限服务端下发");
+            return;
+        }
+
         switch (msgBody.getMessageType()) {
             case PING -> ChatMsgLog.msgLog.info("receive ping {}", userId);
 

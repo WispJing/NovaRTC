@@ -1,5 +1,6 @@
 package io.github.xiaotang.novartc.server.controller;
 
+import io.github.xiaotang.novartc.server.dto.ChatDeliveryRequest;
 import io.github.xiaotang.novartc.server.dto.ChatHistoryPageVO;
 import io.github.xiaotang.novartc.server.dto.ChatHistoryRequest;
 import io.github.xiaotang.novartc.server.dto.ChatHistorySyncPage;
@@ -76,6 +77,13 @@ public class ChatController {
     @PostMapping("/history/sync")
     public ChatHistorySyncPage historySync(@RequestBody ChatHistorySyncRequest request) {
         return chatService.historySync(request);
+    }
+
+    /** 送达不代表阅读；响应不区分首次、重复或不可见的消息。 */
+    @PostMapping("/delivery")
+    public boolean delivery(@RequestBody ChatDeliveryRequest request) {
+        chatService.confirmDelivery(request.chatId(), request.messageIds());
+        return true;
     }
 
     /**

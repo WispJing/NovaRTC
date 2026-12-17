@@ -70,6 +70,14 @@ public class IMMessage {
     private Boolean recalled;
 
     @JsonIgnore
+    @Field("delivery")
+    private Delivery delivery;
+
+    /** 单聊仅持久化首个成功确认的登录会话摘要，不存令牌，不作为其他设备的同步进度。 */
+    public record Delivery(Instant confirmedAt, String sessionHash, String batchId) {
+    }
+
+    @JsonIgnore
     @Field(DispatchFields.DISPATCH)
     private Dispatch dispatch;
 
