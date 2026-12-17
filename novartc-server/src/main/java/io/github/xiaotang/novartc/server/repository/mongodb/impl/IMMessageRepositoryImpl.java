@@ -1,6 +1,7 @@
 package io.github.xiaotang.novartc.server.repository.mongodb.impl;
 
 import io.github.xiaotang.novartc.server.entity.mongodb.IMMessage;
+import io.github.xiaotang.novartc.server.proto.ChatProtocol;
 import io.github.xiaotang.novartc.server.repository.mongodb.BaseMongoDaoIMpl;
 import io.github.xiaotang.novartc.server.repository.mongodb.IMMessageRepository;
 import org.springframework.data.domain.Sort;
@@ -20,6 +21,8 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.*;
+
 /**
  * Created on 2026/3/24 10:20
  *
@@ -28,6 +31,7 @@ import java.util.stream.Stream;
  */
 @Repository
 public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> implements IMMessageRepository {
+    private static final String LATEST_MESSAGE_ALIAS = "latest_message";
 
     protected IMMessageRepositoryImpl() {
         super(IMMessage.class);
@@ -35,21 +39,21 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
 
     @Override
     public List<IMMessage> findSendResults(String chatId, String senderId, List<String> documentIds) {
-        Query query = Query.query(Criteria.where("_id").in(documentIds)
-                .and("chat_id").is(chatId).and("sender_id").is(senderId));
-        query.fields().include("client_message_id", "message_id", "chat_seq", "recalled");
+        Query query = Query.query(Criteria.where(DOCUMENT_ID).in(documentIds)
+                .and(CHAT_ID).is(chatId).and(SENDER_ID).is(senderId));
+        query.fields().include(CLIENT_MESSAGE_ID, MESSAGE_ID, CHAT_SEQ, RECALLED);
         return find(query);
     }
 
     @Override
     public List<IMMessage> findHistory(String chatId, Long beforeChatSeq, int limit) {
-        Criteria criteria = Criteria.where("chat_id").is(chatId);
+        Criteria criteria = Criteria.where(CHAT_ID).is(chatId);
         if (beforeChatSeq != null) {
-            criteria = criteria.and("chat_seq").lt(beforeChatSeq);
+            criteria = criteria.and(CHAT_SEQ).lt(beforeChatSeq);
         }
 
         Query query = Query.query(criteria)
-                .with(Sort.by(Sort.Direction.DESC, "chat_seq"))
+                .with(Sort.by(Sort.Direction.DESC, CHAT_SEQ))
                 .limit(limit);
 
         return find(query);
@@ -57,8 +61,8 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
 
     @Override
     public List<IMMessage> findAfter(String chatId, long afterChatSeq, int limit) {
-        Criteria criteria = Criteria.where("chat_id").is(chatId).and("chat_seq").gt(afterChatSeq);
-        return find(Query.query(criteria).with(Sort.by(Sort.Direction.ASC, "chat_seq")).limit(limit));
+        Criteria criteria = Criteria.where(CHAT_ID).is(chatId).and(CHAT_SEQ).gt(afterChatSeq);
+        return find(Query.query(criteria).with(Sort.by(Sort.Direction.ASC, CHAT_SEQ)).limit(limit));
     }
 
     @Override
@@ -68,13 +72,13 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
         }
 
         Aggregation aggregation = Aggregation.newAggregation(
-                Aggregation.match(Criteria.where("chat_id").in(chatIds)),
+                Aggregation.match(Criteria.where(CHAT_ID).in(chatIds)),
                 Aggregation.sort(Sort.by(
-                        Sort.Order.asc("chat_id"),
-                        Sort.Order.desc("chat_seq")
+                        Sort.Order.asc(CHAT_ID),
+                        Sort.Order.desc(CHAT_SEQ)
                 )),
-                Aggregation.group("chat_id").first(Aggregation.ROOT).as("latest_message"),
-                Aggregation.replaceRoot("latest_message")
+                Aggregation.group(CHAT_ID).first(Aggregation.ROOT).as(LATEST_MESSAGE_ALIAS),
+                Aggregation.replaceRoot(LATEST_MESSAGE_ALIAS)
         );
         return aggregate(aggregation, IMMessage.class).stream()
                 .filter(message -> message.getChatId() != null)
@@ -88,10 +92,10 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
 
     @Override
     public List<String> findOtherUserMessageIds(String chatId, String currentUserId, Long throughChatSeq) {
-        Criteria criteria = Criteria.where("chat_id").is(chatId).and("sender_id").ne(currentUserId);
-        if (throughChatSeq != null) criteria = criteria.and("chat_seq").lte(throughChatSeq);
+        Criteria criteria = Criteria.where(CHAT_ID).is(chatId).and(SENDER_ID).ne(currentUserId);
+        if (throughChatSeq != null) criteria = criteria.and(CHAT_SEQ).lte(throughChatSeq);
         Query query = Query.query(criteria);
-        query.fields().include("message_id");
+        query.fields().include(MESSAGE_ID);
         return find(query).stream()
                 .map(IMMessage::getMessageId)
                 .filter(messageId -> messageId != null && !messageId.isBlank())
@@ -102,10 +106,10 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
     public void forEachOtherUserMessageIdBatch(String chatId, String currentUserId, Long throughChatSeq,
                                                int batchSize, Consumer<List<String>> consumer) {
         if (batchSize <= 0) throw new IllegalArgumentException("batchSize must be positive");
-        Criteria criteria = Criteria.where("chat_id").is(chatId).and("sender_id").ne(currentUserId);
-        if (throughChatSeq != null) criteria = criteria.and("chat_seq").lte(throughChatSeq);
+        Criteria criteria = Criteria.where(CHAT_ID).is(chatId).and(SENDER_ID).ne(currentUserId);
+        if (throughChatSeq != null) criteria = criteria.and(CHAT_SEQ).lte(throughChatSeq);
         Query query = Query.query(criteria).cursorBatchSize(batchSize);
-        query.fields().include("message_id");
+        query.fields().include(MESSAGE_ID);
         try (Stream<IMMessage> stream = mongoTemplate.stream(query, IMMessage.class)) {
             Iterator<IMMessage> cursor = stream.iterator();
             List<String> batch = new ArrayList<>(batchSize);
@@ -129,7 +133,7 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
             return Map.of();
         }
 
-        return findMessageIdsByChat(Criteria.where("chat_id").in(chatIds).and("sender_id").ne(currentUserId));
+        return findMessageIdsByChat(Criteria.where(CHAT_ID).in(chatIds).and(SENDER_ID).ne(currentUserId));
     }
 
     @Override
@@ -137,16 +141,16 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
         if (groupChatIds.isEmpty()) {
             return Map.of();
         }
-        return findMessageIdsByChat(Criteria.where("mention_user_ids").is(currentUserId)
-                .and("chat_id").in(groupChatIds)
-                .and("is_group").is(true)
-                .and("sender_id").ne(currentUserId)
-                .and("recalled").ne(true));
+        return findMessageIdsByChat(Criteria.where(MENTION_USER_IDS).is(currentUserId)
+                .and(CHAT_ID).in(groupChatIds)
+                .and(IS_GROUP).is(true)
+                .and(SENDER_ID).ne(currentUserId)
+                .and(RECALLED).ne(true));
     }
 
     private Map<String, List<String>> findMessageIdsByChat(Criteria criteria) {
         Query query = Query.query(criteria);
-        query.fields().include("chat_id").include("message_id").exclude("_id");
+        query.fields().include(CHAT_ID).include(MESSAGE_ID).exclude(DOCUMENT_ID);
         return find(query).stream()
                 .filter(message -> message.getChatId() != null && message.getMessageId() != null
                         && !message.getMessageId().isBlank())
@@ -160,7 +164,7 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
     @Override
     public List<IMMessage> findByChatIdAndMessageIds(String chatId, List<String> messageIds) {
         Query query = messagesInChat(chatId, messageIds);
-        query.fields().include("message_id").include("sender_id");
+        query.fields().include(MESSAGE_ID).include(SENDER_ID);
         return find(query);
     }
 
@@ -168,16 +172,16 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
     public List<String> confirmDelivery(String chatId, String senderId, String recipientId,
                                         List<String> messageIds, IMMessage.Delivery delivery) {
         // 每个文档原子判定路由、撤回与首个 ACK；并发设备不能覆盖先前的确认时间。
-        Query pending = messagesInChat(chatId, messageIds).addCriteria(Criteria.where("is_group").is(false)
-                .and("sender_id").is(senderId).and("target_user_id").is(recipientId)
-                .and("message_type").in("TEXT", "IMAGE", "TEXT_AND_IMAGE", "FILE", "VIDEO", "AUDIO")
-                .and("recalled").ne(true).and("delivery").is(null));
-        if (update(pending, new Update().set("delivery", delivery)) == 0) return List.of();
+        Query pending = messagesInChat(chatId, messageIds).addCriteria(Criteria.where(IS_GROUP).is(false)
+                .and(SENDER_ID).is(senderId).and(TARGET_USER_ID).is(recipientId)
+                .and(MESSAGE_TYPE).in(ChatProtocol.BODY_TYPE_NAMES)
+                .and(RECALLED).ne(true).and(DELIVERY).is(null));
+        if (update(pending, new Update().set(DELIVERY, delivery)) == 0) return List.of();
 
         // updateMulti 只返回数量，以批次标识回查实际变更项，避免通知重复或无权确认的 ID。
-        Query changed = messagesInChat(chatId, messageIds).addCriteria(Criteria.where("delivery.batchId")
-                .is(delivery.batchId()).and("recalled").ne(true));
-        changed.fields().include("message_id").exclude("_id");
+        Query changed = messagesInChat(chatId, messageIds).addCriteria(Criteria.where(DELIVERY_BATCH_ID)
+                .is(delivery.batchId()).and(RECALLED).ne(true));
+        changed.fields().include(MESSAGE_ID).exclude(DOCUMENT_ID);
         return find(changed).stream().map(IMMessage::getMessageId).toList();
     }
 
@@ -187,25 +191,25 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
             return Map.of();
         }
         Query query = messagesInChat(chatId, messageIds);
-        query.fields().include("chat_id").include("message_id").include("recalled")
-                .include("sender_id").include("sender_name").include("message_type").include("message_text");
+        query.fields().include(CHAT_ID).include(MESSAGE_ID).include(RECALLED)
+                .include(SENDER_ID).include(SENDER_NAME).include(MESSAGE_TYPE).include(MESSAGE_TEXT);
         return find(query).stream().collect(Collectors.toMap(IMMessage::getMessageId, Function.identity(),
                 (first, ignored) -> first));
     }
 
     private Query messagesInChat(String chatId, List<String> messageIds) {
-        return Query.query(Criteria.where("chat_id").is(chatId).and("message_id").in(messageIds));
+        return Query.query(Criteria.where(CHAT_ID).is(chatId).and(MESSAGE_ID).in(messageIds));
     }
 
     @Override
     public IMMessage findByMessageId(String messageId) {
-        return findOne(Query.query(Criteria.where("message_id").is(messageId)));
+        return findOne(Query.query(Criteria.where(MESSAGE_ID).is(messageId)));
     }
 
     @Override
     public IMMessage findDeliveryRoute(String messageId) {
-        Query query = Query.query(Criteria.where("message_id").is(messageId));
-        query.fields().include("recalled", "message_type", "sender_id", "is_group", "chat_id", "group_id", "target_user_id");
+        Query query = Query.query(Criteria.where(MESSAGE_ID).is(messageId));
+        query.fields().include(RECALLED, MESSAGE_TYPE, SENDER_ID, IS_GROUP, CHAT_ID, GROUP_ID, TARGET_USER_ID);
         return findOne(query);
     }
 }

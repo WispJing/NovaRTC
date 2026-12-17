@@ -31,6 +31,9 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
 import static io.github.xiaotang.novartc.server.entity.mongodb.DispatchFields.*;
+import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.MESSAGE_ID;
+import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.MESSAGE_ID_INDEX;
+import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.RECALLED;
 
 /** MongoDB 单文档发件箱。交接允许重复，不能用交接结果推断客户端已收到。 */
 @Slf4j
@@ -66,7 +69,7 @@ public class ReliableChatDispatch {
         }
         // 即使关闭了 Spring 自动索引，按 ID 交接和后台到期扫描也不能退化为全表扫描。
         var indexes = mongo.indexOps(IMMessage.class);
-        indexes.ensureIndex(new Index().on(MESSAGE_ID, Sort.Direction.ASC).unique().named("idx_message_id"));
+        indexes.ensureIndex(new Index().on(MESSAGE_ID, Sort.Direction.ASC).unique().named(MESSAGE_ID_INDEX));
         indexes.ensureIndex(new Index().on(NEXT_RETRY_AT, Sort.Direction.ASC)
                 .partial(PartialIndexFilter.of(Criteria.where(NEXT_RETRY_AT).exists(true))).named("idx_dispatch_due"));
         slots = new Semaphore(concurrency);

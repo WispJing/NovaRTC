@@ -2,6 +2,7 @@ package io.github.xiaotang.novartc.server.service;
 
 import io.github.xiaotang.novartc.common.util.JacksonUtil;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
+import io.github.xiaotang.novartc.server.proto.ChatProtocol;
 import io.github.xiaotang.novartc.server.queue.ChatDispatchService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,7 +27,7 @@ public class RealtimeEventService {
         try {
             String json = JacksonUtil.toJson(Map.of("type", type, "payload", payload));
             dispatch.getObject().dispatch(ChatMessage.MsgBody.newBuilder()
-                    .setMessageId("realtime:v1:" + UUID.randomUUID())
+                    .setMessageId(ChatProtocol.REALTIME_ID_PREFIX + UUID.randomUUID())
                     .setMessageType(ChatMessage.MessageType.SYSTEM)
                     .setTimestamp(Instant.now().toEpochMilli())
                     .setSender(ChatMessage.User.newBuilder().setUserId("system"))

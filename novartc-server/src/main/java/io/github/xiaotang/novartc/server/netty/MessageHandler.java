@@ -6,6 +6,7 @@ import io.github.xiaotang.novartc.server.admin.service.RiskControlService;
 import io.github.xiaotang.novartc.server.config.ChatMsgLog;
 import io.github.xiaotang.novartc.server.hermes.application.HermesService;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
+import io.github.xiaotang.novartc.server.proto.ChatProtocol;
 import io.github.xiaotang.novartc.server.service.ReliableChatDispatch;
 import io.github.xiaotang.novartc.server.service.MessagePersistenceService;
 import io.github.xiaotang.novartc.server.service.GroupManagementService;
@@ -50,7 +51,7 @@ public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgB
 
         // 客户端只允许通过鉴权后的 HTTP 接口确认送达，禁止在正文类型中夹带回执。
         if (msgBody.hasDeliveryAck() || msgBody.getMessageType() == ChatMessage.MessageType.DELIVERY_ACK) {
-            WebSocketMsgHandler.sendSystemMessage(ctx, "送达回执帧仅限服务端下发");
+            WebSocketMsgHandler.sendSystemMessage(ctx, ChatProtocol.DELIVERY_ACK_SERVER_ONLY);
             return;
         }
 
@@ -61,7 +62,11 @@ public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgB
 
             // 业务处理（风控、持久化、分发）移交业务线程池，避免阻塞 Netty IO 线程；
             // 按发送者分桶保证同一用户的消息严格串行
-            case TEXT, IMAGE, VIDEO, AUDIO, FILE, TEXT_AND_IMAGE -> {
+            default -> {
+                if (!ChatProtocol.BODY_TYPES.contains(msgBody.getMessageType())) {
+                    ChatMsgLog.msgLog.warn("unsupported type {}, from {}", msgBody.getMessageType(), userId);
+                    return;
+                }
                 boolean accepted = imMessageWorkerPool.submit(
                         userId, () -> handleMessage(ctx, msgBody, userId));
                 if (!accepted) {
@@ -69,7 +74,6 @@ public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgB
                 }
             }
 
-            default -> ChatMsgLog.msgLog.warn("unsupported type {}, from {}", msgBody.getMessageType(), userId);
         }
     }
 

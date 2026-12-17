@@ -6,6 +6,7 @@ import io.github.xiaotang.novartc.server.entity.mysql.ImSingleChat;
 import io.github.xiaotang.novartc.server.mapper.ImSingleChatMapper;
 import io.github.xiaotang.novartc.server.netty.LocalSessionDispatcher;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
+import io.github.xiaotang.novartc.server.proto.ChatProtocol;
 import io.github.xiaotang.novartc.server.repository.mongodb.IMMessageRepository;
 import io.github.xiaotang.novartc.server.service.GroupManagementService;
 import lombok.RequiredArgsConstructor;
@@ -24,10 +25,7 @@ public class ChatDeliveryGuard {
     private final LocalSessionDispatcher sessions;
 
     public static boolean isBody(ChatMessage.MsgBody message) {
-        return switch (message.getMessageType()) {
-            case TEXT, IMAGE, VIDEO, AUDIO, FILE, TEXT_AND_IMAGE -> true;
-            default -> false;
-        };
+        return ChatProtocol.BODY_TYPES.contains(message.getMessageType());
     }
 
     public Set<String> visibleTargets(ChatMessage.MsgBody message) {

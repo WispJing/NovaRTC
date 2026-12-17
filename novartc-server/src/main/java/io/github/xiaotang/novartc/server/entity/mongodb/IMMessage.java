@@ -16,61 +16,62 @@ import java.util.List;
  * @Description TODO
  **/
 @Data
-@Document(collection = "message")
+@Document(collection = MessageFields.COLLECTION)
 @CompoundIndexes({
-        @CompoundIndex(name = "idx_chat_seq", def = "{'chat_id': 1, 'chat_seq': -1}"),
-        @CompoundIndex(name = "idx_message_id", def = "{'message_id': 1}", unique = true)
+        @CompoundIndex(name = MessageFields.CHAT_SEQ_INDEX,
+                def = "{'" + MessageFields.CHAT_ID + "': 1, '" + MessageFields.CHAT_SEQ + "': -1}"),
+        @CompoundIndex(name = MessageFields.MESSAGE_ID_INDEX, def = "{'" + MessageFields.MESSAGE_ID + "': 1}", unique = true)
 })
 public class IMMessage {
     @MongoId
     private String id;
-    @Field(DispatchFields.MESSAGE_ID)
+    @Field(MessageFields.MESSAGE_ID)
     private String messageId;
-    @Field("chat_seq")
+    @Field(MessageFields.CHAT_SEQ)
     private long chatSeq;
-    @Field("chat_id")
+    @Field(MessageFields.CHAT_ID)
     private String chatId;
-    @Field("sender_id")
+    @Field(MessageFields.SENDER_ID)
     private String senderId;
-    @Field("sender_name")
+    @Field(MessageFields.SENDER_NAME)
     private String senderName;
-    @Field("sender_avatar_url")
+    @Field(MessageFields.SENDER_AVATAR_URL)
     private String senderAvatarUrl;
-    @Field("target_user_id")
+    @Field(MessageFields.TARGET_USER_ID)
     private String targetUserId;
-    @Field("group_id")
+    @Field(MessageFields.GROUP_ID)
     private String groupId;
-    @Field("is_group")
+    @Field(MessageFields.IS_GROUP)
     private Boolean isGroup;
-    @Field("message_type")
+    @Field(MessageFields.MESSAGE_TYPE)
     private String messageType;
-    @Field("message_text")
+    @Field(MessageFields.MESSAGE_TEXT)
     private String messageText;
-    @Field("content_json")
+    @Field(MessageFields.CONTENT_JSON)
     private String contentJson;
-    @Field("server_time")
+    @Field(MessageFields.SERVER_TIME)
     private Instant serverTime;
-    @Field("client_time")
+    @Field(MessageFields.CLIENT_TIME)
     private Instant clientTime;
-    @Field("chat_type")
+    @Field(MessageFields.CHAT_TYPE)
     private Integer chatType;
-    @Field("request_fingerprint")
+    @Field(MessageFields.REQUEST_FINGERPRINT)
     private String requestFingerprint;
-    @Field("client_message_id")
+    @Field(MessageFields.CLIENT_MESSAGE_ID)
     private String clientMessageId;
-    @Field("reply_message_id")
+    @Field(MessageFields.REPLY_MESSAGE_ID)
     private String replyMessageId;
-    @Field("forward_message_id")
+    @Field(MessageFields.FORWARD_MESSAGE_ID)
     private String forwardMessageId;
-    @Field("mention_user_ids")
+    @Field(MessageFields.MENTION_USER_IDS)
     private List<String> mentionUserIds;
-    @Field("mention_all")
+    @Field(MessageFields.MENTION_ALL)
     private Boolean mentionAll;
-    @Field(DispatchFields.RECALLED)
+    @Field(MessageFields.RECALLED)
     private Boolean recalled;
 
     @JsonIgnore
-    @Field("delivery")
+    @Field(MessageFields.DELIVERY)
     private Delivery delivery;
 
     /** 单聊仅持久化首个成功确认的登录会话摘要，不存令牌，不作为其他设备的同步进度。 */

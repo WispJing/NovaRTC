@@ -3,6 +3,7 @@ package io.github.xiaotang.novartc.server.queue.rocketmq;
 import io.github.xiaotang.novartc.server.config.IMConfigProperties;
 import io.github.xiaotang.novartc.server.netty.LocalSessionDispatcher;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
+import io.github.xiaotang.novartc.server.proto.ChatProtocol;
 import io.github.xiaotang.novartc.server.queue.ChatDispatchService;
 import io.github.xiaotang.novartc.server.queue.common.ChatDeliveryGuard;
 import io.github.xiaotang.novartc.server.queue.common.InstanceIdProvider;
@@ -50,7 +51,8 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
         // 同一账号可在本机和远端同时在线。瞬时状态只投在线实例，离线靠重连快照恢复，
         // 不为每个离线群成员向全体实例发送 fallback 广播。
         if (message.getMessageType() == ChatMessage.MessageType.DELIVERY_ACK
-                || (message.getMessageType() == ChatMessage.MessageType.SYSTEM && message.getMessageId().startsWith("realtime:v1:"))) {
+                || (message.getMessageType() == ChatMessage.MessageType.SYSTEM
+                && message.getMessageId().startsWith(ChatProtocol.REALTIME_ID_PREFIX))) {
             String userId = message.getSingleChatInfo().getUser2Id();
             localSessionDispatcher.sendToUser(userId, message);
             for (String instance : userRouteService.getUserInstances(userId)) {

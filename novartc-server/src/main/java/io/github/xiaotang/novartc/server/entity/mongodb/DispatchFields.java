@@ -4,10 +4,6 @@ package io.github.xiaotang.novartc.server.entity.mongodb;
 public final class DispatchFields {
     private DispatchFields() {}
 
-    /** 服务端消息编号，用于定位分发任务，区别于 MongoDB 文档主键。 */
-    public static final String MESSAGE_ID = "message_id";
-    /** 消息撤回标记；已撤回的消息禁止抢占和重放。 */
-    public static final String RECALLED = "recalled";
     /** 消息文档内嵌的分发任务，撤回时整体移除。 */
     public static final String DISPATCH = "dispatch";
 

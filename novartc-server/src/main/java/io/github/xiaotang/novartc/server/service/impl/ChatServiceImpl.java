@@ -8,6 +8,7 @@ import io.github.xiaotang.novartc.common.util.JacksonUtil;
 import io.github.xiaotang.novartc.common.util.StringUtil;
 import io.github.xiaotang.novartc.server.config.MinioProperties;
 import io.github.xiaotang.novartc.server.config.UserContextHolder;
+import io.github.xiaotang.novartc.server.dto.ChatDeliveryRequest;
 import io.github.xiaotang.novartc.server.dto.ChatHistoryPageVO;
 import io.github.xiaotang.novartc.server.dto.ChatHistorySyncPage;
 import io.github.xiaotang.novartc.server.dto.ChatHistorySyncRequest;
@@ -16,6 +17,7 @@ import io.github.xiaotang.novartc.server.dto.ChatInfoVO;
 import io.github.xiaotang.novartc.server.dto.ChatMessageStatusVO;
 import io.github.xiaotang.novartc.server.entity.mongodb.DispatchFields;
 import io.github.xiaotang.novartc.server.entity.mongodb.IMMessage;
+import io.github.xiaotang.novartc.server.entity.mongodb.MessageFields;
 import io.github.xiaotang.novartc.server.hermes.application.HermesService;
 import io.github.xiaotang.novartc.server.entity.mysql.ImFile;
 import io.github.xiaotang.novartc.server.entity.mysql.ImGroupChat;
@@ -27,6 +29,7 @@ import io.github.xiaotang.novartc.server.repository.mongodb.IMMessageRepository;
 import io.github.xiaotang.novartc.server.repository.mongodb.IMReadStatusRepository;
 import io.github.xiaotang.novartc.server.mapper.ImFileMapper;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
+import io.github.xiaotang.novartc.server.proto.ChatProtocol;
 import io.github.xiaotang.novartc.server.queue.ChatDispatchService;
 import io.github.xiaotang.novartc.server.queue.common.UserRouteService;
 import io.github.xiaotang.novartc.server.service.ChatHistoryAssembler;
@@ -72,7 +75,6 @@ public class ChatServiceImpl implements ChatService {
     private static final Logger logger = LoggerFactory.getLogger(ChatServiceImpl.class);
     private final int readBatchSize = 1000;
     private final int messageStatusBatchSize = 100;
-    private final int deliveryBatchSize = 100;
 
     /**
      * 撤回时限（分钟）
@@ -270,10 +272,10 @@ public class ChatServiceImpl implements ChatService {
 
     @Override
     public void confirmDelivery(String chatId, List<String> messageIds) {
-        if (StringUtils.isBlank(chatId) || chatId.length() > 128 || messageIds == null || messageIds.isEmpty()
-                || messageIds.size() > deliveryBatchSize
-                || messageIds.stream().anyMatch(id -> StringUtils.isBlank(id) || id.length() > 128)) {
-            throw new ApplicationException("会话或送达消息标识无效（每批最多" + deliveryBatchSize + "条）");
+        if (StringUtils.isBlank(chatId) || chatId.length() > ChatDeliveryRequest.MAX_ID_LENGTH
+                || messageIds == null || messageIds.isEmpty() || messageIds.size() > ChatDeliveryRequest.MAX_BATCH_SIZE
+                || messageIds.stream().anyMatch(id -> StringUtils.isBlank(id) || id.length() > ChatDeliveryRequest.MAX_ID_LENGTH)) {
+            throw new ApplicationException(ChatDeliveryRequest.INVALID_REQUEST);
         }
         // TokenInterceptor 已验证 JWT 和 Redis 登录会话，不接受客户端指定的设备或收发人。
         String recipient = UserContextHolder.getUserId();
@@ -293,7 +295,7 @@ public class ChatServiceImpl implements ChatService {
         // 通知只更新发送方状态，不参与正文任务。离线或通知丢失时由历史快照和差量页纠正。
         realtimeEvents.afterCommit(() -> chatDispatchService.dispatch(ChatMessage.MsgBody.newBuilder()
                 .setMessageType(ChatMessage.MessageType.DELIVERY_ACK)
-                .setMessageId("delivery:v1:" + delivery.batchId())
+                .setMessageId(ChatProtocol.DELIVERY_ID_PREFIX + delivery.batchId())
                 .setTimestamp(delivery.confirmedAt().toEpochMilli())
                 .setSender(ChatMessage.User.newBuilder().setUserId(recipient))
                 .setSingleChatInfo(ChatMessage.SingleChatInfo.newBuilder()
@@ -478,8 +480,8 @@ public class ChatServiceImpl implements ChatService {
         }
 
         // 不用读取时的旧文档覆盖并发租约；撤回同时取消待分发及死信任务。
-        Query active = Query.query(Criteria.where(DispatchFields.MESSAGE_ID).is(messageId).and(DispatchFields.RECALLED).ne(true));
-        Update recall = new Update().set(DispatchFields.RECALLED, true).unset(DispatchFields.DISPATCH);
+        Query active = Query.query(Criteria.where(MessageFields.MESSAGE_ID).is(messageId).and(MessageFields.RECALLED).ne(true));
+        Update recall = new Update().set(MessageFields.RECALLED, true).unset(DispatchFields.DISPATCH);
         if (imMessageRepository.updateOne(active, recall) == 0) {
             throw new BusinessException(ResultCode.PARAM_ERROR.code(), "消息已被撤回");
         }
