@@ -66,6 +66,12 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
     }
 
     @Override
+    public long countThrough(String chatId, long throughChatSeq) {
+        Criteria criteria = Criteria.where(CHAT_ID).is(chatId).and(CHAT_SEQ).gt(0L).lte(throughChatSeq);
+        return mongoTemplate.count(Query.query(criteria), IMMessage.class);
+    }
+
+    @Override
     public Map<String, IMMessage> findLatestByChatIds(List<String> chatIds) {
         if (chatIds == null || chatIds.isEmpty()) {
             return Map.of();

@@ -31,6 +31,9 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
 import static io.github.xiaotang.novartc.server.entity.mongodb.DispatchFields.*;
+import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.CHAT_ID;
+import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.CHAT_SEQ;
+import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.CHAT_SEQ_INDEX;
 import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.MESSAGE_ID;
 import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.MESSAGE_ID_INDEX;
 import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.RECALLED;
@@ -67,9 +70,11 @@ public class ReliableChatDispatch {
                 || Arrays.stream(retrySeconds).anyMatch(delay -> delay <= 0)) {
             throw new IllegalArgumentException("im.dispatch 调度参数必须为正数");
         }
-        // 即使关闭了 Spring 自动索引，按 ID 交接和后台到期扫描也不能退化为全表扫描。
+        // 即使关闭了 Spring 自动索引，交接、历史补偿与前缀核对也不能退化为全表扫描。
         var indexes = mongo.indexOps(IMMessage.class);
         indexes.ensureIndex(new Index().on(MESSAGE_ID, Sort.Direction.ASC).unique().named(MESSAGE_ID_INDEX));
+        indexes.ensureIndex(new Index().on(CHAT_ID, Sort.Direction.ASC).on(CHAT_SEQ, Sort.Direction.DESC)
+                .named(CHAT_SEQ_INDEX));
         indexes.ensureIndex(new Index().on(NEXT_RETRY_AT, Sort.Direction.ASC)
                 .partial(PartialIndexFilter.of(Criteria.where(NEXT_RETRY_AT).exists(true))).named("idx_dispatch_due"));
         slots = new Semaphore(concurrency);

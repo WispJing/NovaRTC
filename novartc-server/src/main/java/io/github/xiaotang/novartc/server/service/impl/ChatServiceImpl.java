@@ -325,6 +325,12 @@ public class ChatServiceImpl implements ChatService {
         List<IMMessage> messages = after == null
                 ? imMessageRepository.findHistory(chatId, before, limit + 1)
                 : imMessageRepository.findAfter(chatId, after, limit + 1);
+        // 同序号跨页会被下一次严格大于/小于查询跳过。连同探测行一起检查，异常时不下发断点。
+        for (int i = 1; i < messages.size(); i++) {
+            if (messages.get(i - 1).getChatSeq() == messages.get(i).getChatSeq()) {
+                throw new ApplicationException("会话消息序号重复，无法安全分页");
+            }
+        }
         List<ChatHistoryVO> records = historyRecords(access, user, messages.subList(0, Math.min(limit, messages.size())));
         List<ChatHistorySyncPage.Entry> entries = records.stream().map(record -> {
             boolean replyRecalled = record.getReplySummary() instanceof Map<?, ?> reply
@@ -333,7 +339,14 @@ public class ChatServiceImpl implements ChatService {
                     record.getRead(), record.isDelivered(), record.getRecalled(), replyRecalled,
                     known.contains(record.getMessageId()) ? null : record);
         }).toList();
-        return new ChatHistorySyncPage(chatId, messages.size() > limit, entries);
+        boolean hasMore = messages.size() > limit;
+        String prefixCount = null;
+        // 只在正向尾页核对一次，避免逐页统计整个前缀。限定上界，后续新消息不影响本次比较。
+        if (after != null && !hasMore && Boolean.TRUE.equals(request.verifyPrefix())) {
+            long through = records.isEmpty() ? after : records.getLast().getChatSeq();
+            prefixCount = Long.toString(through == 0 ? 0 : imMessageRepository.countThrough(chatId, through));
+        }
+        return new ChatHistorySyncPage(chatId, hasMore, entries, prefixCount);
     }
 
     private ChatHistoryPageVO queryHistory(String chatId, Long beforeChatSeq, Integer limit, boolean markAsRead) {
