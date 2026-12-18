@@ -13,6 +13,7 @@ import io.github.xiaotang.novartc.server.dto.ChatPinRequest;
 import io.github.xiaotang.novartc.server.dto.ChatReadRequest;
 import io.github.xiaotang.novartc.server.dto.ChatReadIdsRequest;
 import io.github.xiaotang.novartc.server.dto.ChatRecallRequest;
+import io.github.xiaotang.novartc.server.monitor.ReliabilityMetrics;
 import io.github.xiaotang.novartc.server.service.ChatService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,6 +31,13 @@ import java.util.List;
 @RequestMapping("/api/chat")
 public class ChatController {
     private final ChatService chatService;
+    private final ReliabilityMetrics metrics;
+
+    /** 登录端批量上报匿名计数，不携带会话、消息标识或正文。 */
+    @PostMapping("/reliability")
+    public boolean reliability(@RequestBody ReliabilityMetrics.Report report) {
+        return metrics.report(report);
+    }
 
     /**
      * 查询当前登录用户的会话列表。

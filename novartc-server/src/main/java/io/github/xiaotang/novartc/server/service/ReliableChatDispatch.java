@@ -2,6 +2,7 @@ package io.github.xiaotang.novartc.server.service;
 
 import io.github.xiaotang.novartc.server.entity.mongodb.DispatchStatus;
 import io.github.xiaotang.novartc.server.entity.mongodb.IMMessage;
+import io.github.xiaotang.novartc.server.monitor.ReliabilityMetrics;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.github.xiaotang.novartc.server.queue.ChatDispatchService;
 import jakarta.annotation.PreDestroy;
@@ -46,6 +47,7 @@ public class ReliableChatDispatch {
     private final MongoTemplate mongo;
     private final ChatDispatchService transport;
     private final DispatchMessageAssembler assembler;
+    private final ReliabilityMetrics metrics;
     private final String owner = UUID.randomUUID().toString();
     private final ScheduledExecutorService scanner = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().daemon().name("im-dispatch-recovery").factory());
@@ -152,6 +154,7 @@ public class ReliableChatDispatch {
             dead(row, "LeaseExpired");
             return;
         }
+        metrics.dispatchAttempt(attempt > 1);
         try {
             transport.dispatch(persisted != null ? persisted : assembler.assemble(row));
         } catch (RuntimeException failure) {
