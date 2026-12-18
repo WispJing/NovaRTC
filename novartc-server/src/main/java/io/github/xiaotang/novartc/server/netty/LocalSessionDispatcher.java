@@ -19,6 +19,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
@@ -35,7 +36,7 @@ public class LocalSessionDispatcher {
     private int writeTimeoutSeconds;
     private final Map<String, Set<Channel>> userChannels = new ConcurrentHashMap<>();
     private final Map<String, Set<String>> groupMembers = new ConcurrentHashMap<>();
-    private final Map<String, Channel> tokenChannels = new ConcurrentHashMap<>();
+    private final Map<String, Set<Channel>> tokenChannels = new ConcurrentHashMap<>();
     /**
      * 当前已认证连接数，用于连接上限保护与监控指标
      */
@@ -51,9 +52,17 @@ public class LocalSessionDispatcher {
     public void bindChannel(String userId, String token, Channel channel) {
         channel.attr(NettyAttributes.USER_ID).set(userId);
         channel.attr(NettyAttributes.TOKEN).set(token);
-        userChannels.computeIfAbsent(userId, key -> ConcurrentHashMap.newKeySet()).add(channel);
-        tokenChannels.put(token, channel);
-        connectionCount.incrementAndGet();
+        // 标签页和重连可能共用令牌；旧连接退出时不能摘掉新连接的索引。
+        userChannels.compute(userId, (key, channels) -> {
+            if (channels == null) channels = ConcurrentHashMap.newKeySet();
+            if (channels.add(channel)) connectionCount.incrementAndGet();
+            return channels;
+        });
+        tokenChannels.compute(token, (key, channels) -> {
+            if (channels == null) channels = ConcurrentHashMap.newKeySet();
+            channels.add(channel);
+            return channels;
+        });
     }
 
     /**
@@ -69,32 +78,32 @@ public class LocalSessionDispatcher {
         }
         String userId = channel.attr(NettyAttributes.USER_ID).get();
         String token = channel.attr(NettyAttributes.TOKEN).get();
-        if (token != null && tokenChannels.remove(token) != null) {
-            connectionCount.decrementAndGet();
-        }
-        boolean userOffline = false;
-        if (userId != null) {
-            Set<Channel> channels = userChannels.get(userId);
-            if (channels != null) {
+        if (token != null) {
+            tokenChannels.computeIfPresent(token, (key, channels) -> {
                 channels.remove(channel);
-                if (channels.isEmpty()) {
-                    userChannels.remove(userId);
-                    userOffline = true;
-                }
-            }
+                return channels.isEmpty() ? null : channels;
+            });
         }
-        return new SessionBinding(userId, token, userOffline);
+        // 异常和 channelInactive 可重复清理，只有实际移除最后一条连接才摘路由。
+        AtomicBoolean userOffline = new AtomicBoolean();
+        if (userId != null) {
+            userChannels.computeIfPresent(userId, (key, channels) -> {
+                if (!channels.remove(channel)) return channels;
+                connectionCount.decrementAndGet();
+                if (!channels.isEmpty()) return channels;
+                userOffline.set(true);
+                return null;
+            });
+        }
+        return new SessionBinding(userId, token, userOffline.get());
     }
 
     public Channel getChannelByToken(String token) {
-        return tokenChannels.get(token);
+        return tokenChannels.getOrDefault(token, Set.of()).stream().filter(Channel::isActive).findFirst().orElse(null);
     }
 
     public void closeByToken(String token) {
-        Channel channel = tokenChannels.get(token);
-        if (channel != null && channel.isActive()) {
-            channel.close();
-        }
+        tokenChannels.getOrDefault(token, Set.of()).stream().filter(Channel::isActive).forEach(Channel::close);
     }
 
     public Set<String> getTokensByUserId(String userId) {
@@ -151,7 +160,7 @@ public class LocalSessionDispatcher {
     }
 
     /** 同一连接的并发重试复用在途写入；写失败允许重试，成功仅在有限窗口内去重。 */
-    private ChannelFuture writeOnce(Channel channel, ChatMessage.MsgBody message) {
+    ChannelFuture writeOnce(Channel channel, ChatMessage.MsgBody message) {
         var attribute = channel.attr(chatWrites);
         if (attribute.get() == null) attribute.setIfAbsent(new LinkedHashMap<>());
         Map<String, ChannelFuture> recent = attribute.get();

@@ -74,7 +74,11 @@ public class IMMessage {
     @Field(MessageFields.DELIVERY)
     private Delivery delivery;
 
-    /** 单聊仅持久化首个成功确认的登录会话摘要，不存令牌，不作为其他设备的同步进度。 */
+    @JsonIgnore
+    @Field(MessageFields.DELIVERY_DEVICES)
+    private List<String> deliveryDevices;
+
+    /** 账号首次成功确认的登录会话摘要，不存令牌，不作为其他设备的同步进度。 */
     public record Delivery(Instant confirmedAt, String sessionHash, String batchId) {
     }
 

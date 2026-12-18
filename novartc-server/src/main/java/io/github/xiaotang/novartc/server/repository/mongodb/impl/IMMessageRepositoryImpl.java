@@ -4,11 +4,11 @@ import io.github.xiaotang.novartc.server.entity.mongodb.IMMessage;
 import io.github.xiaotang.novartc.server.proto.ChatProtocol;
 import io.github.xiaotang.novartc.server.repository.mongodb.BaseMongoDaoIMpl;
 import io.github.xiaotang.novartc.server.repository.mongodb.IMMessageRepository;
+import org.bson.Document;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.aggregation.Aggregation;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
-import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Repository;
 
 import java.util.ArrayList;
@@ -32,6 +32,8 @@ import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.*;
 @Repository
 public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> implements IMMessageRepository {
     private static final String LATEST_MESSAGE_ALIAS = "latest_message";
+    // 分区可被客户端重建；限制单条消息的设备摘要数量，避免文档无限增长。
+    private static final int MAX_DELIVERY_DEVICES = 64;
 
     protected IMMessageRepositoryImpl() {
         super(IMMessage.class);
@@ -176,15 +178,27 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
 
     @Override
     public List<String> confirmDelivery(String chatId, String senderId, String recipientId,
-                                        List<String> messageIds, IMMessage.Delivery delivery) {
-        // 每个文档原子判定路由、撤回与首个 ACK；并发设备不能覆盖先前的确认时间。
+                                        List<String> messageIds, IMMessage.Delivery delivery, String deviceHash) {
         Query pending = messagesInChat(chatId, messageIds).addCriteria(Criteria.where(IS_GROUP).is(false)
                 .and(SENDER_ID).is(senderId).and(TARGET_USER_ID).is(recipientId)
                 .and(MESSAGE_TYPE).in(ChatProtocol.BODY_TYPE_NAMES)
-                .and(RECALLED).ne(true).and(DELIVERY).is(null));
-        if (update(pending, new Update().set(DELIVERY, delivery)) == 0) return List.of();
+                .and(RECALLED).ne(true));
+        // 单文档原子追加本设备，同时保留账号第一次确认。旧端只参与账号聚合。
+        Document fields = new Document(DELIVERY, new Document("$ifNull", List.of(
+                "$" + DELIVERY, mongoTemplate.getConverter().convertToMongoType(delivery))));
+        if (deviceHash == null) {
+            pending.addCriteria(Criteria.where(DELIVERY).is(null));
+        } else {
+            pending.addCriteria(Criteria.where(DELIVERY_DEVICES).ne(deviceHash));
+            Document previous = new Document("$ifNull", List.of("$" + DELIVERY_DEVICES, List.of()));
+            Document appended = new Document("$concatArrays", List.of(previous, List.of(deviceHash)));
+            fields.append(DELIVERY_DEVICES, new Document("$slice", List.of(appended, -MAX_DELIVERY_DEVICES)));
+        }
+        var result = mongoTemplate.execute(IMMessage.class, collection -> collection.updateMany(
+                pending.getQueryObject(), List.of(new Document("$set", fields))));
+        if (result.getModifiedCount() == 0) return List.of();
 
-        // updateMulti 只返回数量，以批次标识回查实际变更项，避免通知重复或无权确认的 ID。
+        // 后续设备也会修改文档，但只有写入账号首次批次号的请求可以通知发送方。
         Query changed = messagesInChat(chatId, messageIds).addCriteria(Criteria.where(DELIVERY_BATCH_ID)
                 .is(delivery.batchId()).and(RECALLED).ne(true));
         changed.fields().include(MESSAGE_ID).exclude(DOCUMENT_ID);

@@ -66,9 +66,11 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
         Set<String> local = targets.stream().filter(localSessionDispatcher::isLocalChannel).collect(Collectors.toSet());
         chatDeliveryGuard.deliverLocal(message, local);
 
-        // 同一账号可能还有其他实例的连接。非正文通知仍沿用原来的本地优先策略。
+        // 正文和撤回须覆盖同一账号在其他实例上的连接。
         Set<String> routed = new HashSet<>(targets);
-        if (!ChatDeliveryGuard.isBody(message)) routed.removeAll(local);
+        if (!ChatDeliveryGuard.isBody(message) && message.getMessageType() != ChatMessage.MessageType.RECALL) {
+            routed.removeAll(local);
+        }
         Map<String, Set<String>> routes = groupTargetsByInstance(routed, local);
         if (routes.isEmpty()) return;
         // 路由查询和本地写入可能耗时，交给 Broker 前再次收窄可见范围。

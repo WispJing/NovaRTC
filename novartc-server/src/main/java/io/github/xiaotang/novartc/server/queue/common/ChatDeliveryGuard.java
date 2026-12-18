@@ -45,6 +45,11 @@ public class ChatDeliveryGuard {
             return groups.activeMembers(info.getGroupId(), info.getChatId());
         }
         String target = message.getSingleChatInfo().getUser2Id();
+        // 其他发送端也需要正文才能应用回执；控制帧仍只发给指定账号。
+        if (isBody(message) || message.getMessageType() == ChatMessage.MessageType.RECALL) {
+            String sender = message.getSender().getUserId();
+            if (!sender.isBlank() && !target.isBlank() && !sender.equals(target)) return Set.of(sender, target);
+        }
         return target.isBlank() ? Set.of() : Set.of(target);
     }
 

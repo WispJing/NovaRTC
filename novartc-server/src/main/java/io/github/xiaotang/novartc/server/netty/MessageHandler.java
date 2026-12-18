@@ -27,6 +27,7 @@ public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgB
     private final String busyMessage = "服务繁忙，请稍后重试";
 
     private final ReliableChatDispatch reliableDispatch;
+    private final LocalSessionDispatcher localSessions;
     private final MessagePersistenceService messagePersistenceService;
     private final MinioUrlResolver minioUrlResolver;
     private final UserRelationCacheService userRelationCacheService;
@@ -123,8 +124,8 @@ public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgB
             } catch (RuntimeException ignored) {
                 ChatMsgLog.msgLog.warn("Hermes 事件提交失败");
             }
-            // 将服务端生成的雪花 ID 回传当前连接，前端据此替换发送中的临时消息。
-            ctx.writeAndFlush(persistedMessage);
+            // 首次回显和发送方多端分发在当前连接共用一次写入；显式重试仍在上方重新回显。
+            localSessions.writeOnce(ctx.channel(), persistedMessage);
             reliableDispatch.dispatchNow(persistedMessage);
         } catch (ApplicationException e) {
             WebSocketMsgHandler.sendSystemMessage(ctx, e.getMessage());

@@ -35,4 +35,5 @@ public final class MessageFields {
     /** 单聊首次送达确认及其批次标识，区别于分发任务。 */
     public static final String DELIVERY = "delivery";
     public static final String DELIVERY_BATCH_ID = DELIVERY + ".batchId";
+    public static final String DELIVERY_DEVICES = "delivery_devices";
 }

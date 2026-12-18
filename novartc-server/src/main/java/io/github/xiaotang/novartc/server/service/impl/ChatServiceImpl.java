@@ -271,13 +271,16 @@ public class ChatServiceImpl implements ChatService {
     }
 
     @Override
-    public void confirmDelivery(String chatId, List<String> messageIds) {
+    public void confirmDelivery(String chatId, List<String> messageIds, String deviceId) {
+        if (deviceId != null && !ChatDeliveryRequest.DEVICE_ID.matcher(deviceId).matches()) {
+            throw new ApplicationException("送达设备标识无效");
+        }
         if (StringUtils.isBlank(chatId) || chatId.length() > ChatDeliveryRequest.MAX_ID_LENGTH
                 || messageIds == null || messageIds.isEmpty() || messageIds.size() > ChatDeliveryRequest.MAX_BATCH_SIZE
                 || messageIds.stream().anyMatch(id -> StringUtils.isBlank(id) || id.length() > ChatDeliveryRequest.MAX_ID_LENGTH)) {
             throw new ApplicationException(ChatDeliveryRequest.INVALID_REQUEST);
         }
-        // TokenInterceptor 已验证 JWT 和 Redis 登录会话，不接受客户端指定的设备或收发人。
+        // 只信任已认证的接收人和会话路由；设备标识不参与鉴权或同步断点选择。
         String recipient = UserContextHolder.getUserId();
         String token = UserContextHolder.getToken();
         if (StringUtils.isAnyBlank(recipient, token)) throw new BusinessException(ResultCode.UNAUTHORIZED);
@@ -289,8 +292,10 @@ public class ChatServiceImpl implements ChatService {
 
         var delivery = new IMMessage.Delivery(Instant.now(),
                 ClientMessageKey.sha256(token.getBytes(StandardCharsets.UTF_8)), UUID.randomUUID().toString());
+        String deviceHash = deviceId == null ? null : ClientMessageKey.sha256(
+                (recipient + "\n" + deviceId).getBytes(StandardCharsets.UTF_8));
         List<String> confirmed = imMessageRepository.confirmDelivery(chatId, sender, recipient,
-                messageIds.stream().distinct().toList(), delivery);
+                messageIds.stream().distinct().toList(), delivery, deviceHash);
         if (confirmed.isEmpty()) return;
         // 通知只更新发送方状态，不参与正文任务。离线或通知丢失时由历史快照和差量页纠正。
         realtimeEvents.afterCommit(() -> chatDispatchService.dispatch(ChatMessage.MsgBody.newBuilder()

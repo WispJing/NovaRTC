@@ -37,7 +37,7 @@ public interface IMMessageRepository extends BaseMongoDao<IMMessage> {
 
     /** 只返回本批首次确认且尚未撤回的消息标识。 */
     List<String> confirmDelivery(String chatId, String senderId, String recipientId,
-                                 List<String> messageIds, IMMessage.Delivery delivery);
+                                 List<String> messageIds, IMMessage.Delivery delivery, String deviceHash);
 
     /** 通过文档主键批量读取本人消息的确认字段，排除正文及附件。 */
     List<IMMessage> findSendResults(String chatId, String senderId, List<String> documentIds);

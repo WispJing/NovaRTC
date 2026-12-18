@@ -7,5 +7,5 @@ package io.github.xiaotang.novartc.common.enums;
  * @description
  */
 public enum ClientType {
-    APP, PAD, WEB, UNKNOWN
+    APP, PAD, WEB, UNKNOWN, DESKTOP
 }

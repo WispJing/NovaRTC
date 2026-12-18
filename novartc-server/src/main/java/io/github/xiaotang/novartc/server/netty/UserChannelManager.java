@@ -55,7 +55,7 @@ public class UserChannelManager {
         if (wasOffline) {
             imPresenceExecutor.execute(() -> dispatchPresence(userId, ChatMessage.PresenceStatus.ONLINE, "在线"));
         }
-        ChatAccessLog.log.info("用户连接绑定完成: userId={}, token={}, channelId={}", userId, token, channel.id());
+        ChatAccessLog.log.info("用户连接绑定完成: userId={}, channelId={}", userId, channel.id());
     }
 
     public void remove(Channel channel) {
@@ -66,7 +66,10 @@ public class UserChannelManager {
         String userId = binding.userId();
         if (StringUtils.isNotEmpty(userId) && binding.userOffline()) {
             userRouteService.unregisterUser(userId, instanceIdProvider.getInstanceId());
-            if (!isOnline(userId)) {
+            // 最后一条旧连接摘除路由期间，新设备可能已在本机完成绑定。
+            if (isLocalChannel(userId)) {
+                userRouteService.registerUser(userId, instanceIdProvider.getInstanceId());
+            } else if (!isOnline(userId)) {
                 imPresenceExecutor.execute(() -> dispatchPresence(userId, ChatMessage.PresenceStatus.OFFLINE, "离线"));
             }
         }

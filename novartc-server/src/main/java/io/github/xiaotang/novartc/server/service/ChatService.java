@@ -39,8 +39,8 @@ public interface ChatService {
     /** 按请求顺序核对当前用户在指定会话发送的消息。 */
     List<ChatMessageStatusVO> messageStatus(String chatId, List<String> clientMessageIds);
 
-    /** 按消息记录单聊接收端的首次送达确认，不更新已读状态。 */
-    void confirmDelivery(String chatId, List<String> messageIds);
+    /** 分设备记录单聊送达，仅账号首次确认通知发送方，不更新已读状态。 */
+    void confirmDelivery(String chatId, List<String> messageIds, String deviceId);
 
     /**
      * 将指定会话中的未读消息标记为已读。

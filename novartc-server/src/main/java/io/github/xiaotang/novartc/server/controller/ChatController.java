@@ -82,7 +82,7 @@ public class ChatController {
     /** 送达不代表阅读；响应不区分首次、重复或不可见的消息。 */
     @PostMapping("/delivery")
     public boolean delivery(@RequestBody ChatDeliveryRequest request) {
-        chatService.confirmDelivery(request.chatId(), request.messageIds());
+        chatService.confirmDelivery(request.chatId(), request.messageIds(), request.deviceId());
         return true;
     }
 
