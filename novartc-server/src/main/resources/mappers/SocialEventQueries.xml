@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.github.xiaotang.novartc.server.social.SocialEventQueries">
+    <!-- 只映射交接所需的投影，不映射发件箱表实体。 -->
+    <resultMap id="delivery" type="io.github.xiaotang.novartc.server.social.SocialEvents$Event">
+        <constructor>
+            <idArg column="event_id" javaType="java.lang.String"/>
+            <arg column="recipient_id" javaType="java.lang.String"/>
+            <arg column="kind" javaType="java.lang.String"/>
+            <arg column="post_id" javaType="java.lang.String"/>
+            <arg column="version" javaType="_long"/>
+            <arg column="attempt" javaType="_int"/>
+        </constructor>
+    </resultMap>
+
+    <insert id="enqueue">
+        INSERT INTO im_social_outbox(event_id, recipient_id, kind, post_id, state, next_retry_at, created_at)
+        VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{row.id}, #{row.target.recipient}, #{row.target.kind}, #{row.target.postId,jdbcType=BIGINT},
+             #{pending}, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
+        </foreach>
+    </insert>
+
+    <select id="nextDue" resultMap="delivery" useCache="false" flushCache="true">
+        SELECT event_id, recipient_id, kind, post_id, version, attempts + 1 AS attempt
+        FROM im_social_outbox
+        WHERE state=#{pending} AND next_retry_at &lt;= UTC_TIMESTAMP(3)
+        ORDER BY next_retry_at, event_id LIMIT 1 FOR UPDATE SKIP LOCKED
+    </select>
+
+    <insert id="bumpCursor">
+        INSERT INTO im_social_outbox(event_id, recipient_id, kind, version, state, created_at)
+        VALUES (#{id}, #{recipient}, #{kind}, 1, #{state}, UTC_TIMESTAMP(3))
+        ON DUPLICATE KEY UPDATE version=version+1
+    </insert>
+
+    <select id="getVersion" resultType="long" useCache="false">
+        SELECT version FROM im_social_outbox WHERE event_id=#{id}
+    </select>
+
+    <update id="claim">
+        UPDATE im_social_outbox SET version=#{version}, attempts=#{attempt}, next_retry_at=UTC_TIMESTAMP(3)+INTERVAL 60 SECOND
+        WHERE event_id=#{id}
+    </update>
+
+    <update id="defer">
+        UPDATE im_social_outbox SET state=#{state}, next_retry_at=UTC_TIMESTAMP(3)+INTERVAL #{delay} SECOND
+        WHERE event_id=#{event.id} AND attempts=#{event.attempt} AND state=#{pending}
+    </update>
+
+    <update id="complete">
+        UPDATE im_social_outbox SET state=#{state}, sent_at=UTC_TIMESTAMP(3), next_retry_at=NULL
+        WHERE event_id=#{event.id} AND attempts=#{event.attempt} AND state=#{pending}
+    </update>
+
+    <update id="replay">
+        UPDATE im_social_outbox SET state=#{pending}, attempts=0, next_retry_at=UTC_TIMESTAMP(3)
+        WHERE state=#{dead} AND event_id=#{id}
+    </update>
+
+    <delete id="archive">
+        DELETE FROM im_social_outbox WHERE state=#{sent} AND sent_at&lt;UTC_TIMESTAMP(3)-INTERVAL 7 DAY LIMIT 2000
+    </delete>
+</mapper>

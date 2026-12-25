@@ -41,6 +41,10 @@ public class LogInterceptor implements HandlerInterceptor {
 
         String method = request.getMethod();
         String uri = request.getRequestURI();
+        if (request.getServletPath().startsWith("/api/social/") || request.getServletPath().startsWith("/admin/social/")) {
+            logger.info("动态请求: {} {} 状态={} 耗时={}ms", method, request.getServletPath(), response.getStatus(), duration);
+            return;
+        }
         String queryString = request.getQueryString();
         String fullPath = queryString != null ? uri + "?" + queryString : uri;
         int status = response.getStatus();

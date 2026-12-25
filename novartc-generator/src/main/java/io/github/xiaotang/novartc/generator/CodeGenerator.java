@@ -35,6 +35,11 @@ public class CodeGenerator {
         // 例如生成 novartc-job 的实体：-Dgen.module=novartc-job -Dgen.parent=io.github.xiaotang.novartc.job
         String targetModule = System.getProperty("gen.module", "novartc-server");
         String parentPackage = System.getProperty("gen.parent", "io.github.xiaotang.novartc.server");
+        boolean social = Boolean.getBoolean("gen.social");
+        if (social && (!"novartc-server".equals(System.getProperty("gen.module"))
+                || !"io.github.xiaotang.novartc.server".equals(System.getProperty("gen.parent")))) {
+            throw new IllegalArgumentException("朋友圈生成必须显式指定 novartc-server 模块和服务端包名");
+        }
         Path projectRoot = resolveProjectRoot();
         Path javaOutputDir = projectRoot.resolve(targetModule).resolve("src").resolve("main").resolve("java");
         Path mapperOutputDir = projectRoot.resolve(targetModule).resolve("src").resolve("main").resolve("resources").resolve("mappers");
@@ -73,6 +78,15 @@ public class CodeGenerator {
                     // novartc-server: "im_user", "im_friend", "im_friend_request", "im_group_chat", "im_group_member", "im_single_chat",
                     //                 "admin_login_log", "risk_group_mute", "risk_login_alert", "risk_user_control", "im_file"
                     // novartc-job:    "job_info", "job_log"
+                    // 朋友圈使用自增或独立主键，不继承带有字符串 id、is_deleted 的 BaseEntity。
+                    if (social) {
+                        builder.addInclude("im_post", "im_post_media", "im_social_cover", "im_post_like",
+                                        "im_post_comment", "im_social_preference", "im_social_notice",
+                                        "im_social_outbox", "im_social_report", "im_social_restriction")
+                                .entityBuilder().enableLombok().enableTableFieldAnnotation().disableSerialVersionUID()
+                                .mapperBuilder().controllerBuilder().disable();
+                        return;
+                    }
                     builder.addInclude("job_info", "job_log")
                             .entityBuilder()
                             .superClass(parentPackage + ".entity.mysql.BaseEntity")

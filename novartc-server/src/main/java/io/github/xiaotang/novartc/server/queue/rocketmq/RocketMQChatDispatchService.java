@@ -50,10 +50,12 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
     public void dispatch(ChatMessage.MsgBody message) {
         // 同一账号可在本机和远端同时在线。瞬时状态只投在线实例，离线靠重连快照恢复，
         // 不为每个离线群成员向全体实例发送 fallback 广播。
-        if (message.getMessageType() == ChatMessage.MessageType.DELIVERY_ACK
+        boolean social = message.getMessageType() == ChatMessage.MessageType.SOCIAL_EVENT;
+        if (social || message.getMessageType() == ChatMessage.MessageType.DELIVERY_ACK
                 || (message.getMessageType() == ChatMessage.MessageType.SYSTEM
                 && message.getMessageId().startsWith(ChatProtocol.REALTIME_ID_PREFIX))) {
             String userId = message.getSingleChatInfo().getUser2Id();
+            if (social && !chatDeliveryGuard.visibleTargets(message).contains(userId)) return;
             localSessionDispatcher.sendToUser(userId, message);
             for (String instance : userRouteService.getUserInstances(userId)) {
                 if (!instance.equals(instanceIdProvider.getInstanceId())) {
@@ -127,7 +129,8 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
                 throw new IllegalStateException("RocketMQ 未确认接收: " + (sendResult == null ? null : sendResult.getSendStatus()));
             }
         } catch (RuntimeException e) {
-            if (ChatDeliveryGuard.isBody(message)) throw e;
+            // 朋友圈事件由 MySQL Outbox 负责补投，Broker 未确认时不能吞掉异常。
+            if (ChatDeliveryGuard.isBody(message) || message.getMessageType() == ChatMessage.MessageType.SOCIAL_EVENT) throw e;
             logger.error("RocketMQ 通知投递失败: tag={}, messageId={}", tag, message.getMessageId(), e);
         }
     }

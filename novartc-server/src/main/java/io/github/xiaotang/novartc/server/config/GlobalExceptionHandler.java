@@ -64,6 +64,10 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public Result<?> handleException(Exception e, HttpServletRequest request) {
+        if (request.getServletPath().startsWith("/api/social/") || request.getServletPath().startsWith("/admin/social/")) {
+            logger.error("动态服务异常: method={}, path={}, type={}", request.getMethod(), request.getServletPath(), e.getClass().getName());
+            return Result.fail("动态服务暂不可用，请稍后重试");
+        }
         logger.error("系统异常: method={}, uri={}, query={}, message={}",
                 request.getMethod(), request.getRequestURI(), request.getQueryString(), e.getMessage(), e);
         return Result.fail(e.getMessage());

@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.github.xiaotang.novartc.server.social.SocialMediaQueries">
+    <!-- 媒体域的条件更新与联表授权查询；状态取自与服务层同一份定义。 -->
+    <sql id="states">
+        <bind name="uploading" value="@io.github.xiaotang.novartc.server.social.constants.SocialMediaConstants@UPLOADING"/>
+        <bind name="ready" value="@io.github.xiaotang.novartc.server.social.constants.SocialMediaConstants@READY"/>
+        <bind name="bound" value="@io.github.xiaotang.novartc.server.social.constants.SocialMediaConstants@BOUND"/>
+        <bind name="cover" value="@io.github.xiaotang.novartc.server.social.constants.SocialMediaConstants@COVER"/>
+        <bind name="purging" value="@io.github.xiaotang.novartc.server.social.constants.SocialMediaConstants@PURGING"/>
+    </sql>
+    <sql id="evidenceSafe">
+        <bind name="open" value="@io.github.xiaotang.novartc.server.social.constants.SocialValues@OPEN"/>
+        <bind name="processing" value="@io.github.xiaotang.novartc.server.social.constants.SocialValues@PROCESSING"/>
+        NOT EXISTS (SELECT 1 FROM im_social_report r WHERE r.post_id=m.post_id AND r.status IN (#{open},#{processing}))
+    </sql>
+    <select id="lockOwner" resultType="string" useCache="false" flushCache="true">
+        SELECT id FROM im_user WHERE id=#{ownerId} AND is_deleted=0 FOR UPDATE
+    </select>
+    <select id="countPending" resultType="long">
+        <include refid="states"/>
+        SELECT COUNT(*) FROM im_post_media WHERE owner_id=#{ownerId} AND state IN (#{uploading},#{ready})
+        AND created_at > UTC_TIMESTAMP(3) - INTERVAL 24 HOUR
+    </select>
+    <insert id="register" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        <include refid="states"/>
+        INSERT INTO im_post_media(owner_id, object_key, thumb_key, width, height, bytes, state)
+        VALUES(#{ownerId},#{objectKey},#{thumbKey},#{width},#{height},#{bytes},#{uploading})
+    </insert>
+    <update id="finishUpload">
+        <include refid="states"/>
+        UPDATE im_post_media SET state=#{ready} WHERE id=#{id} AND state=#{uploading}
+    </update>
+    <update id="claim">
+        <include refid="states"/>
+        UPDATE im_post_media SET state=#{state},post_id=#{postId,jdbcType=BIGINT},position=#{position,jdbcType=INTEGER}
+        WHERE id=#{id} AND owner_id=#{ownerId} AND post_id IS NULL AND state=#{ready}
+        AND created_at > UTC_TIMESTAMP(3) - INTERVAL 24 HOUR
+    </update>
+    <select id="lockCover" resultType="long" useCache="false" flushCache="true">
+        SELECT media_id FROM im_social_cover WHERE user_id=#{ownerId} FOR UPDATE
+    </select>
+    <update id="retireCover">
+        <include refid="states"/>
+        UPDATE im_post_media SET state=#{purging} WHERE id=#{id} AND owner_id=#{ownerId} AND state=#{cover}
+    </update>
+    <update id="changeCover">
+        UPDATE im_social_cover SET media_id=#{id} WHERE user_id=#{ownerId}
+    </update>
+    <insert id="createCover">
+        INSERT INTO im_social_cover(user_id,media_id) VALUES (#{ownerId},#{id})
+    </insert>
+    <select id="readCover" resultType="string" useCache="false">
+        SELECT media_id FROM im_social_cover WHERE user_id=#{ownerId}
+    </select>
+    <select id="readMedia" resultType="map" useCache="false">
+        <include refid="states"/>
+        SELECT owner_id AS ownerId,post_id AS postId,object_key AS objectKey,thumb_key AS thumbKey,state
+        FROM im_post_media WHERE id=#{id}
+        AND (state IN (#{bound},#{cover}) OR (state=#{ready} AND created_at > UTC_TIMESTAMP(3)-INTERVAL 24 HOUR))
+    </select>
+    <select id="readEvidence" resultType="string" useCache="false">
+        <include refid="states"/>
+        SELECT object_key FROM im_post_media WHERE post_id=#{postId} AND id=#{id} AND state=#{bound}
+    </select>
+    <update id="markExpired">
+        <include refid="states"/>
+        UPDATE im_post_media SET state=#{purging} WHERE post_id IS NULL
+        AND state IN (#{uploading},#{ready}) AND created_at &lt;= UTC_TIMESTAMP(3)-INTERVAL 24 HOUR LIMIT 200
+    </update>
+    <update id="markDeleted">
+        <include refid="states"/>
+        <bind name="deleted" value="@io.github.xiaotang.novartc.server.social.constants.SocialValues@DELETED"/>
+        UPDATE im_post_media m SET state=#{purging} WHERE m.state=#{bound}
+        AND EXISTS (SELECT 1 FROM im_post p WHERE p.id=m.post_id AND p.status=#{deleted}
+            AND p.deleted_at &lt;= UTC_TIMESTAMP(3)-INTERVAL #{retentionDays} DAY)
+        AND <include refid="evidenceSafe"/> LIMIT 200
+    </update>
+    <select id="purgeBatch" resultType="map">
+        <include refid="states"/>
+        SELECT m.id, m.object_key AS objectKey, m.thumb_key AS thumbKey FROM im_post_media m WHERE m.state=#{purging}
+        AND NOT EXISTS (SELECT 1 FROM im_social_cover c WHERE c.media_id=m.id)
+        AND <include refid="evidenceSafe"/> ORDER BY m.created_at,m.id LIMIT 400
+    </select>
+    <delete id="deletePurged">
+        <include refid="states"/>
+        DELETE FROM im_post_media WHERE id=#{id} AND state=#{purging}
+    </delete>
+</mapper>

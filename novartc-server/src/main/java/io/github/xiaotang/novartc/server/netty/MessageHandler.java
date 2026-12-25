@@ -20,6 +20,10 @@ import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
+import static io.github.xiaotang.novartc.server.social.constants.SocialEventConstants.EVENT_SERVER_ONLY;
+import static io.github.xiaotang.novartc.server.social.constants.SocialEventConstants.POST_ID_PATTERN;
+import static io.github.xiaotang.novartc.server.social.constants.SocialEventConstants.SUBSCRIPTION_LIMIT;
+
 @Component
 @ChannelHandler.Sharable
 @RequiredArgsConstructor
@@ -50,6 +54,20 @@ public class MessageHandler extends SimpleChannelInboundHandler<ChatMessage.MsgB
             return;
         }
 
+        // 订阅只缩小当前连接的接收范围，实际发送仍由 ChatDeliveryGuard 鉴权。
+        if (msgBody.hasSocialSubscription() || msgBody.getMessageType() == ChatMessage.MessageType.SOCIAL_SUBSCRIBE) {
+            var ids = msgBody.getSocialSubscription().getPostIdsList();
+            if (msgBody.hasSocialSubscription() && msgBody.getMessageType() == ChatMessage.MessageType.SOCIAL_SUBSCRIBE
+                    && ids.size() <= SUBSCRIPTION_LIMIT && ids.stream().allMatch(POST_ID_PATTERN.asMatchPredicate())) {
+                channel.attr(NettyAttributes.SOCIAL_POSTS).set(java.util.Set.copyOf(ids));
+            }
+            return;
+        }
+        // 朋友圈事件只能由服务端构造；同时检查类型和 oneof，拒绝伪装成正文的控制帧。
+        if (msgBody.hasSocialEvent() || msgBody.getMessageType() == ChatMessage.MessageType.SOCIAL_EVENT) {
+            WebSocketMsgHandler.sendSystemMessage(ctx, EVENT_SERVER_ONLY);
+            return;
+        }
         // 客户端只允许通过鉴权后的 HTTP 接口确认送达，禁止在正文类型中夹带回执。
         if (msgBody.hasDeliveryAck() || msgBody.getMessageType() == ChatMessage.MessageType.DELIVERY_ACK) {
             WebSocketMsgHandler.sendSystemMessage(ctx, ChatProtocol.DELIVERY_ACK_SERVER_ONLY);

@@ -23,6 +23,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
+import static io.github.xiaotang.novartc.server.social.constants.SocialValues.REFRESH;
+
 /**
  * 本地连接与群成员缓存，只负责本机内存中的会话读写和消息投递。
  */
@@ -124,6 +126,13 @@ public class LocalSessionDispatcher {
         }
         channels.stream()
                 .filter(Channel::isActive)
+                .filter(channel -> {
+                    if (!(msg instanceof ChatMessage.MsgBody body) || !body.hasSocialEvent()) return true;
+                    var posts = channel.attr(NettyAttributes.SOCIAL_POSTS).get();
+                    if (posts == null) return false;
+                    var event = body.getSocialEvent();
+                    return !REFRESH.equals(event.getKind()) || event.getPostId().isEmpty() || posts.contains(event.getPostId());
+                })
                 // 老客户端可能把未知类型当成聊天正文，仅给声明支持的连接发送回执。
                 .filter(channel -> !(msg instanceof ChatMessage.MsgBody body)
                         || body.getMessageType() != ChatMessage.MessageType.DELIVERY_ACK

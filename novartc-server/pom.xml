@@ -317,6 +317,18 @@
       <artifactId>minio</artifactId>
     </dependency>
 
+    <!-- 朋友圈仅解码静态图片；按 EXIF 方向重绘后保存，不向客户端下载源文件。 -->
+    <dependency>
+      <groupId>com.twelvemonkeys.imageio</groupId>
+      <artifactId>imageio-webp</artifactId>
+      <version>3.12.0</version>
+    </dependency>
+    <dependency>
+      <groupId>com.drewnoakes</groupId>
+      <artifactId>metadata-extractor</artifactId>
+      <version>2.19.0</version>
+    </dependency>
+
     <!-- PageHelper 分页 -->
     <dependency>
       <groupId>com.github.pagehelper</groupId>
@@ -373,5 +385,4 @@
   </build>
 
 </project>
-
 

@@ -4,6 +4,7 @@ import io.github.xiaotang.novartc.server.Interceptor.AdminOperateLogInterceptor;
 import io.github.xiaotang.novartc.server.Interceptor.AdminTokenInterceptor;
 import io.github.xiaotang.novartc.server.Interceptor.LogInterceptor;
 import io.github.xiaotang.novartc.server.Interceptor.TokenInterceptor;
+import io.github.xiaotang.novartc.server.social.SocialGuard;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -14,6 +15,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class WebMvcConfig implements WebMvcConfigurer {
     private final LogInterceptor logInterceptor;
     private final TokenInterceptor tokenInterceptor;
+    private final SocialGuard socialGuard;
     private final AdminTokenInterceptor adminTokenInterceptor;
     private final AdminOperateLogInterceptor adminOperateLogInterceptor;
 
@@ -33,6 +35,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/favicon.ico",
                         "/error"
                 );
+
+        registry.addInterceptor(socialGuard).addPathPatterns("/api/social/**");
 
         registry.addInterceptor(adminTokenInterceptor)
                 .addPathPatterns("/admin/**")

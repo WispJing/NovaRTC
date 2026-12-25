@@ -9,11 +9,21 @@ import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.github.xiaotang.novartc.server.proto.ChatProtocol;
 import io.github.xiaotang.novartc.server.repository.mongodb.IMMessageRepository;
 import io.github.xiaotang.novartc.server.service.GroupManagementService;
+import io.github.xiaotang.novartc.server.social.SocialPolicy;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import java.util.Collection;
 import java.util.Set;
+
+import static io.github.xiaotang.novartc.server.social.constants.SocialEventConstants.EVENT_ID_PREFIX;
+import static io.github.xiaotang.novartc.server.social.constants.SocialEventConstants.EVENT_SENDER;
+import static io.github.xiaotang.novartc.server.social.constants.SocialValues.FEED;
+import static io.github.xiaotang.novartc.server.social.constants.SocialValues.INVALIDATE;
+import static io.github.xiaotang.novartc.server.social.constants.SocialValues.NOTICE;
+import static io.github.xiaotang.novartc.server.social.constants.SocialValues.READ;
+import static io.github.xiaotang.novartc.server.social.constants.SocialValues.REFRESH;
 
 /** 生产、消费和本地直投共用当前可见范围；查询异常必须交给上层重试。 */
 @Component
@@ -23,12 +33,14 @@ public class ChatDeliveryGuard {
     private final ImSingleChatMapper singleChats;
     private final GroupManagementService groups;
     private final LocalSessionDispatcher sessions;
+    private final ObjectProvider<SocialPolicy> socialPolicy;
 
     public static boolean isBody(ChatMessage.MsgBody message) {
         return ChatProtocol.BODY_TYPES.contains(message.getMessageType());
     }
 
     public Set<String> visibleTargets(ChatMessage.MsgBody message) {
+        if (message.getMessageType() == ChatMessage.MessageType.SOCIAL_EVENT) return socialTargets(message);
         if (isBody(message)) {
             String id = message.getMessageId();
             if (id.isBlank()) throw new IllegalArgumentException("缺少正文消息标识");
@@ -51,6 +63,23 @@ public class ChatDeliveryGuard {
             if (!sender.isBlank() && !target.isBlank() && !sender.equals(target)) return Set.of(sender, target);
         }
         return target.isBlank() ? Set.of() : Set.of(target);
+    }
+
+    /** 领取任务和远端 MQ 消费之间可能发生删帖或拉黑。失效提示不携带目标，不能按新权限丢弃。 */
+    private Set<String> socialTargets(ChatMessage.MsgBody message) {
+        String target = message.getSingleChatInfo().getUser2Id();
+        var event = message.getSocialEvent();
+        if (target.isBlank() || message.getIsGroup() || message.hasGroupChatInfo()
+                || !message.getSingleChatInfo().getChatId().isEmpty() || !EVENT_SENDER.equals(message.getSender().getUserId())
+                || event.getEventId().isBlank() || !message.getMessageId().equals(EVENT_ID_PREFIX + event.getEventId())) return Set.of();
+        String id = event.getPostId();
+        boolean allowed = switch (event.getKind()) {
+            case INVALIDATE, READ -> id.isEmpty();
+            case FEED -> !id.isEmpty() && socialPolicy.getObject().canReceiveFeed(target, Long.parseLong(id));
+            case NOTICE, REFRESH -> id.isEmpty() || socialPolicy.getObject().canRead(target, Long.parseLong(id));
+            default -> false;
+        };
+        return allowed ? Set.of(target) : Set.of();
     }
 
     private boolean matchesRoute(ChatMessage.MsgBody message, IMMessage stored) {

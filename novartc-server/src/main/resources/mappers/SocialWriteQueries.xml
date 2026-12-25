@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.github.xiaotang.novartc.server.social.SocialWriteQueries">
+    <!-- 锁定同一作者后再检查幂等键，避免两个首发请求同时创建。 -->
+    <select id="lockAuthor" resultType="string" useCache="false" flushCache="true">
+        SELECT id FROM im_user WHERE id=#{author} AND is_deleted=0 FOR UPDATE
+    </select>
+    <select id="priorPost" resultType="io.github.xiaotang.novartc.server.social.SocialWriter$Prior">
+        SELECT id, payload_hash AS hash, status, published_at AS publishedAt
+        FROM im_post WHERE author_id=#{author} AND request_id=#{requestId}
+    </select>
+    <select id="priorComment" resultType="io.github.xiaotang.novartc.server.social.SocialWriter$Prior">
+        SELECT id, payload_hash AS hash, status, CAST(NULL AS DATETIME(3)) AS publishedAt
+        FROM im_post_comment WHERE author_id=#{author} AND request_id=#{requestId}
+    </select>
+    <insert id="createPost" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        <bind name="published" value="@io.github.xiaotang.novartc.server.social.constants.SocialValues@PUBLISHED"/>
+        INSERT INTO im_post(author_id, body, visibility, status, request_id, payload_hash, published_at)
+        VALUES (#{author}, #{body}, #{visibility}, #{status}, #{requestId}, #{hash},
+                IF(#{status}=#{published}, UTC_TIMESTAMP(3), NULL))
+    </insert>
+    <select id="publishedTime" resultType="java.time.LocalDateTime">
+        SELECT published_at FROM im_post WHERE id=#{postId}
+    </select>
+    <select id="lockPost" resultType="io.github.xiaotang.novartc.server.social.SocialWriter$Post" useCache="false" flushCache="true">
+        SELECT author_id AS author, visibility, status, version
+        FROM im_post WHERE id=#{postId} AND deleted_at IS NULL FOR UPDATE
+    </select>
+    <update id="deletePost">
+        <bind name="deleted" value="@io.github.xiaotang.novartc.server.social.constants.SocialValues@DELETED"/>
+        UPDATE im_post SET status=#{deleted}, deleted_at=UTC_TIMESTAMP(3), version=version+1 WHERE id=#{postId}
+    </update>
+    <update id="invalidateNotices">
+        UPDATE im_social_notice SET invalid_at=UTC_TIMESTAMP(3) WHERE post_id=#{postId} AND invalid_at IS NULL
+    </update>
+    <update id="narrow">
+        <bind name="self" value="@io.github.xiaotang.novartc.server.social.constants.SocialValues@SELF"/>
+        UPDATE im_post SET visibility=#{self}, version=version+1 WHERE id=#{postId}
+    </update>
+    <select id="liked" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM im_post_like WHERE post_id=#{postId} AND user_id=#{viewer} AND active=1)
+    </select>
+    <insert id="setLike">
+        INSERT INTO im_post_like(post_id, user_id) VALUES (#{postId}, #{viewer}) ON DUPLICATE KEY UPDATE active=1
+    </insert>
+    <update id="cancelLike">
+        UPDATE im_post_like SET active=0 WHERE post_id=#{postId} AND user_id=#{viewer} AND active=1
+    </update>
+    <update id="invalidateLike">
+        UPDATE im_social_notice SET invalid_at=UTC_TIMESTAMP(3), read_at=COALESCE(read_at, UTC_TIMESTAMP(3))
+        WHERE recipient_id=#{recipient} AND event_key=#{key}
+    </update>
+    <select id="lockRoot" resultType="long" useCache="false" flushCache="true">
+        SELECT id FROM im_post_comment WHERE id=#{commentId} AND post_id=#{postId} AND root_id IS NULL FOR UPDATE
+    </select>
+    <insert id="createComment" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO im_post_comment(post_id, author_id, root_id, body, status, request_id, payload_hash)
+        VALUES (#{postId}, #{author}, #{rootId,jdbcType=BIGINT}, #{body}, #{status}, #{requestId}, #{hash})
+    </insert>
+    <select id="commentPost" resultType="long">
+        SELECT post_id FROM im_post_comment WHERE id=#{commentId}
+    </select>
+    <select id="commentAuthors" resultType="io.github.xiaotang.novartc.server.social.SocialWriter$Authors">
+        SELECT c.author_id AS writer, r.author_id AS parent
+        FROM im_post_comment c LEFT JOIN im_post_comment r ON r.id=c.root_id AND r.post_id=c.post_id
+        WHERE c.id=#{commentId} AND c.post_id=#{postId}
+    </select>
+    <update id="deleteComments">
+        <bind name="deleted" value="@io.github.xiaotang.novartc.server.social.constants.SocialValues@DELETED"/>
+        UPDATE im_post_comment SET status=#{deleted} WHERE post_id=#{postId} AND (id=#{commentId} OR root_id=#{commentId})
+    </update>
+    <update id="invalidateComments">
+        UPDATE im_social_notice n JOIN im_post_comment c ON n.comment_id=c.id SET n.invalid_at=UTC_TIMESTAMP(3)
+        WHERE c.post_id=#{postId} AND (c.id=#{commentId} OR c.root_id=#{commentId})
+    </update>
+    <select id="targetUser" resultType="string">
+        SELECT id FROM im_user WHERE id=#{target} AND is_deleted=0
+    </select>
+    <!-- 列名仅由两个固定分支选择，不拼接请求内容。 -->
+    <sql id="preferenceColumn">
+        <choose>
+            <when test="block">blocked</when>
+            <otherwise>muted</otherwise>
+        </choose>
+    </sql>
+    <insert id="enablePreference">
+        INSERT INTO im_social_preference(owner_id, target_id, <include refid="preferenceColumn"/>)
+        VALUES (#{viewer}, #{target}, 1) ON DUPLICATE KEY UPDATE <include refid="preferenceColumn"/> = 1
+    </insert>
+    <update id="disablePreference">
+        UPDATE im_social_preference SET <include refid="preferenceColumn"/> = 0
+        WHERE owner_id=#{viewer} AND target_id=#{target} AND <include refid="preferenceColumn"/> = 1
+    </update>
+</mapper>
