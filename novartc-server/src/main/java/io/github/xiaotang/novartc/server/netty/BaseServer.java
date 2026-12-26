@@ -65,7 +65,11 @@ public abstract class BaseServer implements Server {
         if (defLoopGroup != null) {
             defLoopGroup.shutdownGracefully();
         }
-        bossGroup.shutdownGracefully();
-        workGroup.shutdownGracefully();
+        if (bossGroup != null) {
+            bossGroup.shutdownGracefully();
+        }
+        if (workGroup != null) {
+            workGroup.shutdownGracefully();
+        }
     }
 }

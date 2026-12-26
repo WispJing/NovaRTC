@@ -11,23 +11,26 @@
             SELECT 1 FROM im_social_preference m WHERE m.owner_id=#{viewer} AND m.target_id=p.author_id AND m.muted=1)
     </sql>
     <!-- u 固定为互动者，必须同时与原作者和查看者有关系（含本人）。 -->
-    <sql id="actor">
+    <sql id="actorVisible">
         p.visibility='FRIENDS'
         AND (p.author_id=u.id OR EXISTS (SELECT 1 FROM im_social_friend f WHERE f.user_id=p.author_id AND f.friend_id=u.id))
         AND (#{viewer}=u.id OR EXISTS (SELECT 1 FROM im_social_friend f WHERE f.user_id=#{viewer} AND f.friend_id=u.id))
     </sql>
-    <sql id="visibleComments">
-        FROM im_post_comment c JOIN im_post p ON p.id=c.post_id JOIN im_user u ON u.id=c.author_id
-        LEFT JOIN im_post_comment r ON r.id=c.root_id AND r.post_id=p.id AND r.root_id IS NULL
-        LEFT JOIN im_user ru ON ru.id=r.author_id
-        WHERE <include refid="readable"/> AND c.status='PUBLISHED' AND <include refid="actor"/>
-        AND (c.root_id IS NULL OR (r.status='PUBLISHED'
+    <sql id="commentVisible">
+        c.status='PUBLISHED' AND c.author_id=u.id
+        AND (c.root_id IS NULL OR (r.root_id IS NULL AND r.status='PUBLISHED'
             AND (p.author_id=r.author_id OR EXISTS (SELECT 1 FROM im_social_friend f WHERE f.user_id=p.author_id AND f.friend_id=r.author_id))
             AND (#{viewer}=r.author_id OR EXISTS (SELECT 1 FROM im_social_friend f WHERE f.user_id=#{viewer} AND f.friend_id=r.author_id))))
     </sql>
+    <sql id="visibleComments">
+        FROM im_post_comment c JOIN im_post p ON p.id=c.post_id JOIN im_user u ON u.id=c.author_id
+        LEFT JOIN im_post_comment r ON r.id=c.root_id AND r.post_id=p.id
+        LEFT JOIN im_user ru ON ru.id=r.author_id
+        WHERE <include refid="readable"/> AND <include refid="actorVisible"/> AND <include refid="commentVisible"/>
+    </sql>
     <sql id="visibleLikes">
         FROM im_post_like l JOIN im_post p ON p.id=l.post_id JOIN im_user u ON u.id=l.user_id
-        WHERE l.active=1 AND <include refid="readable"/> AND <include refid="actor"/>
+        WHERE l.active=1 AND <include refid="readable"/> AND <include refid="actorVisible"/>
     </sql>
     <select id="canSeeProfile" resultType="boolean" useCache="false">
         SELECT (#{viewer}=#{owner} OR EXISTS (SELECT 1 FROM im_social_friend f WHERE f.user_id=#{viewer} AND f.friend_id=#{owner}))
