@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="social.timeline">
+    <!-- im_social_friend 已过滤非双向好友、拉黑和注销。静音仅影响好友流。 -->
+    <sql id="readable">
+        (p.status='PUBLISHED' AND (p.author_id=#{viewer} OR (p.visibility='FRIENDS' AND EXISTS (
+            SELECT 1 FROM im_social_friend f WHERE f.user_id=#{viewer} AND f.friend_id=p.author_id))))
+    </sql>
+    <sql id="inFeed">
+        <include refid="readable"/> AND p.visibility='FRIENDS' AND NOT EXISTS (
+            SELECT 1 FROM im_social_preference m WHERE m.owner_id=#{viewer} AND m.target_id=p.author_id AND m.muted=1)
+    </sql>
+    <!-- u 固定为互动者，必须同时与原作者和查看者有关系（含本人）。 -->
+    <sql id="actor">
+        p.visibility='FRIENDS'
+        AND (p.author_id=u.id OR EXISTS (SELECT 1 FROM im_social_friend f WHERE f.user_id=p.author_id AND f.friend_id=u.id))
+        AND (#{viewer}=u.id OR EXISTS (SELECT 1 FROM im_social_friend f WHERE f.user_id=#{viewer} AND f.friend_id=u.id))
+    </sql>
+    <sql id="visibleComments">
+        FROM im_post_comment c JOIN im_post p ON p.id=c.post_id JOIN im_user u ON u.id=c.author_id
+        LEFT JOIN im_post_comment r ON r.id=c.root_id AND r.post_id=p.id AND r.root_id IS NULL
+        LEFT JOIN im_user ru ON ru.id=r.author_id
+        WHERE <include refid="readable"/> AND c.status='PUBLISHED' AND <include refid="actor"/>
+        AND (c.root_id IS NULL OR (r.status='PUBLISHED'
+            AND (p.author_id=r.author_id OR EXISTS (SELECT 1 FROM im_social_friend f WHERE f.user_id=p.author_id AND f.friend_id=r.author_id))
+            AND (#{viewer}=r.author_id OR EXISTS (SELECT 1 FROM im_social_friend f WHERE f.user_id=#{viewer} AND f.friend_id=r.author_id))))
+    </sql>
+    <sql id="visibleLikes">
+        FROM im_post_like l JOIN im_post p ON p.id=l.post_id JOIN im_user u ON u.id=l.user_id
+        WHERE l.active=1 AND <include refid="readable"/> AND <include refid="actor"/>
+    </sql>
+    <select id="canSeeProfile" resultType="boolean" useCache="false">
+        SELECT (#{viewer}=#{owner} OR EXISTS (SELECT 1 FROM im_social_friend f WHERE f.user_id=#{viewer} AND f.friend_id=#{owner}))
+    </select>
+    <select id="canRead" resultType="boolean" useCache="false">
+        SELECT EXISTS(SELECT 1 FROM im_post p WHERE p.id=#{id} AND <include refid="readable"/>)
+    </select>
+    <select id="canReceiveFeed" resultType="boolean" useCache="false">
+        SELECT EXISTS(SELECT 1 FROM im_post p WHERE p.id=#{id} AND <include refid="inFeed"/>)
+    </select>
+    <select id="canReadComment" resultType="boolean" useCache="false">
+        SELECT EXISTS(SELECT 1 <include refid="visibleComments"/> AND c.id=#{id})
+    </select>
+
+    <sql id="person">u.id AS uid,u.username,u.avatar_url AS avatar</sql>
+    <sql id="posts">
+        SELECT p.id,<include refid="person"/>,CASE WHEN p.status='PUBLISHED' THEN p.body ELSE '' END AS body,
+               p.status,p.visibility,p.version,p.created_at AS createdAt,p.published_at AS publishedAt
+        FROM im_post p JOIN im_user u ON u.id=p.author_id AND u.is_deleted=0
+    </sql>
+    <select id="feed" resultType="io.github.xiaotang.novartc.server.social.SocialReader$Row" useCache="false">
+        <include refid="posts"/>
+        <choose>
+            <when test="mine">
+                WHERE p.author_id=#{viewer} AND p.status!='DELETED' AND (p.created_at,p.id)&lt;(#{ts},#{edge})
+                ORDER BY p.created_at DESC,p.id DESC
+            </when>
+            <otherwise>
+                WHERE <choose>
+                    <when test="owner != null">p.author_id=#{owner} AND <include refid="readable"/></when>
+                    <otherwise><include refid="inFeed"/></otherwise>
+                </choose>
+                AND (p.published_at,p.id)&lt;(#{ts},#{edge}) ORDER BY p.published_at DESC,p.id DESC
+            </otherwise>
+        </choose>
+        LIMIT #{take}
+    </select>
+    <select id="detail" resultType="io.github.xiaotang.novartc.server.social.SocialReader$Row" useCache="false">
+        <include refid="posts"/> WHERE p.id=#{id} AND <include refid="readable"/>
+    </select>
+    <select id="latest" resultType="string" useCache="false">
+        SELECT p.id FROM im_post p WHERE p.author_id!=#{viewer} AND <include refid="inFeed"/>
+        ORDER BY p.published_at DESC,p.id DESC LIMIT 1
+    </select>
+    <sql id="postIds">
+        <foreach collection="ids" item="postId" open="(" close=")" separator=",">#{postId}</foreach>
+    </sql>
+    <select id="media" resultType="io.github.xiaotang.novartc.server.social.SocialReader$MediaRow" useCache="false">
+        SELECT post_id AS postId,id,width,height FROM im_post_media WHERE state='BOUND' AND post_id IN <include refid="postIds"/>
+        ORDER BY post_id,position
+    </select>
+    <select id="likePreview" resultType="io.github.xiaotang.novartc.server.social.SocialReader$LikePreview" useCache="false">
+        SELECT postId,uid,username,avatar,total,mine FROM (
+            SELECT l.post_id AS postId,<include refid="person"/>,COUNT(*) OVER(PARTITION BY l.post_id) AS total,
+                   MAX(l.user_id=#{viewer}) OVER(PARTITION BY l.post_id) AS mine,
+                   ROW_NUMBER() OVER(PARTITION BY l.post_id ORDER BY l.id DESC) AS rn
+            <include refid="visibleLikes"/> AND l.post_id IN <include refid="postIds"/>
+        ) ranked WHERE rn&lt;=8 ORDER BY postId,rn
+    </select>
+    <sql id="commentColumns">
+        c.id,<include refid="person"/>,c.body,c.root_id AS rootId,ru.username AS replyTo,c.created_at AS createdAt,c.post_id AS postId
+    </sql>
+    <select id="commentPreview" resultType="io.github.xiaotang.novartc.server.social.SocialReader$CommentRow" useCache="false">
+        SELECT id,uid,username,avatar,body,rootId,replyTo,createdAt,postId,total FROM (
+            SELECT <include refid="commentColumns"/>,COUNT(*) OVER(PARTITION BY c.post_id) AS total,
+                   ROW_NUMBER() OVER(PARTITION BY c.post_id ORDER BY c.id DESC) AS rn
+            <include refid="visibleComments"/> AND c.post_id IN <include refid="postIds"/>
+        ) ranked WHERE rn&lt;=2 ORDER BY postId,id
+    </select>
+    <select id="comments" resultType="io.github.xiaotang.novartc.server.social.SocialReader$CommentRow" useCache="false">
+        SELECT <include refid="commentColumns"/>,0 AS total <include refid="visibleComments"/>
+        AND c.post_id=#{postId} <if test="parent != 0">AND c.root_id=#{parent}</if>
+        AND c.id&lt;#{edge} ORDER BY c.id DESC LIMIT #{take}
+    </select>
+    <select id="likes" resultType="io.github.xiaotang.novartc.server.social.SocialReader$LikeRow" useCache="false">
+        SELECT l.id,<include refid="person"/> <include refid="visibleLikes"/>
+        AND l.post_id=#{postId} AND l.id&lt;#{edge} ORDER BY l.id DESC LIMIT #{take}
+    </select>
+    <select id="preferences" resultType="io.github.xiaotang.novartc.server.social.SocialReader$PreferenceRow" useCache="false">
+        SELECT b.id,<include refid="person"/>,b.muted,b.blocked FROM im_social_preference b JOIN im_user u ON u.id=b.target_id
+        WHERE b.owner_id=#{viewer} AND (b.muted=1 OR b.blocked=1) AND b.id&lt;#{edge} ORDER BY b.id DESC LIMIT #{take}
+    </select>
+</mapper>

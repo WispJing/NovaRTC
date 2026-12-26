@@ -4,6 +4,9 @@ package io.github.xiaotang.novartc.server.social.constants;
 public final class SocialMediaConstants {
     private SocialMediaConstants() {}
 
+    public static final int MAX_POST_IMAGES = 9;
+    public static final int MAX_PENDING_IMAGES = 90;
+
     public static final String UPLOAD_ROUTE = "/media/upload";
     public static final String READ_ROUTE = "/media/{id}";
     public static final String GET_COVER_ROUTE = "/cover/get";
@@ -75,7 +78,7 @@ public final class SocialMediaConstants {
     public static final String STORAGE_ERROR = "图片存储暂不可用，请稍后重试";
     public static final String PENDING_LIMIT = "未使用的图片过多，请稍后再上传";
     public static final String IMAGE_EXPIRED = "图片已失效，请重新上传";
-    public static final String IMAGE_LIMIT = "最多上传 9 张图片";
+    public static final String IMAGE_LIMIT = "最多上传 " + MAX_POST_IMAGES + " 张图片";
     public static final String IMAGE_DUPLICATE = "不能重复绑定图片";
     public static final String IMAGE_UNAVAILABLE = "图片不可用，请重新上传";
     public static final String INPUT_SIZE = "请选择 10 MB 以内的图片";

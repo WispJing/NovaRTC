@@ -2,6 +2,7 @@ package io.github.xiaotang.novartc.server.config;
 
 import io.github.xiaotang.novartc.common.exception.ApplicationException;
 import io.github.xiaotang.novartc.common.exception.BusinessException;
+import io.github.xiaotang.novartc.server.social.constants.SocialTimelineConstants;
 import io.github.xiaotang.novartc.common.result.Result;
 import io.github.xiaotang.novartc.common.result.ResultCode;
 import jakarta.servlet.http.HttpServletRequest;
@@ -64,9 +65,9 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public Result<?> handleException(Exception e, HttpServletRequest request) {
-        if (request.getServletPath().startsWith("/api/social/") || request.getServletPath().startsWith("/admin/social/")) {
-            logger.error("动态服务异常: method={}, path={}, type={}", request.getMethod(), request.getServletPath(), e.getClass().getName());
-            return Result.fail("动态服务暂不可用，请稍后重试");
+        if (SocialTimelineConstants.isSocialPath(request.getServletPath())) {
+            logger.error(SocialTimelineConstants.ERROR_LOG, request.getMethod(), request.getServletPath(), e.getClass().getName());
+            return Result.fail(SocialTimelineConstants.SERVICE_ERROR);
         }
         logger.error("系统异常: method={}, uri={}, query={}, message={}",
                 request.getMethod(), request.getRequestURI(), request.getQueryString(), e.getMessage(), e);

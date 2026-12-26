@@ -63,7 +63,7 @@ public class SocialModerationCases {
         values.put(POST_ID, postId);
         values.put(AUTHOR, target.author());
         values.put(KIND, appeal ? APPEAL : REPORT);
-        values.put(REASON, reason(input.reason(), 500));
+        values.put(REASON, reason(input.reason(), MAX_REPORT_REASON_LENGTH));
         if (appeal) {
             if (!userId.equals(target.author()) || !HIDDEN.equals(target.status())) throw SocialPolicy.unavailable();
             Long parent = sql.selectOne(APPEAL_PARENT, values);
@@ -81,7 +81,7 @@ public class SocialModerationCases {
     }
 
     private SocialPage.Page<Map<String, Object>> page(String scope, List<Map<String, Object>> rows) {
-        return pages.finish(scope, rows, 20, row -> new SocialPage.Boundary(0, SocialPage.id(row.get(REPORT_ID).toString())));
+        return pages.finish(scope, rows, CASE_PAGE_SIZE, row -> new SocialPage.Boundary(0, SocialPage.id(row.get(REPORT_ID).toString())));
     }
 
     /** 被举报人只看实际下架决定，不返回举报者身份或举报理由。 */

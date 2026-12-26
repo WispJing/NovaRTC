@@ -3,6 +3,7 @@ package io.github.xiaotang.novartc.server.social;
 import io.github.xiaotang.novartc.common.exception.ApplicationException;
 import lombok.RequiredArgsConstructor;
 import org.mybatis.spring.SqlSessionTemplate;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +20,7 @@ import java.util.Map;
 import java.util.Objects;
 
 import static io.github.xiaotang.novartc.server.social.SocialPolicy.unavailable;
+import static io.github.xiaotang.novartc.server.social.constants.SocialMediaConstants.MAX_POST_IMAGES;
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
 import static io.github.xiaotang.novartc.server.social.constants.SocialWriteConstants.*;
 
@@ -72,7 +74,7 @@ public class SocialWriter {
         // 锁住已有用户行，避免两个并发首发请求都看到空的幂等记录。
         if (db.selectOne(LOCK_AUTHOR, author) == null) throw unavailable();
         Prior previous = db.selectOne(comment ? PRIOR_COMMENT : PRIOR_POST, new RequestKey(author, key));
-        if (previous != null && !hash.equals(previous.hash)) throw new ApplicationException(409, REQUEST_CONFLICT);
+        if (previous != null && !hash.equals(previous.hash)) throw new ApplicationException(HttpStatus.CONFLICT.value(), REQUEST_CONFLICT);
         return previous;
     }
 
@@ -84,11 +86,11 @@ public class SocialWriter {
 
     public Published publish(String viewer, Publish input) {
         policy.requireWriter(viewer);
-        String body = validate(input.body, 1000);
+        String body = validate(input.body, MAX_POST_LENGTH);
         String visibility = input.visibility == null ? FRIENDS : input.visibility;
         if (!FRIENDS.equals(visibility) && !SELF.equals(visibility)) throw new ApplicationException(BAD_VISIBILITY);
         List<String> ids = input.mediaIds == null ? List.of() : input.mediaIds;
-        if (ids.size() > 9 || (ids.isEmpty() && body.isBlank())) throw new ApplicationException(BAD_CONTENT);
+        if (ids.size() > MAX_POST_IMAGES || (ids.isEmpty() && body.isBlank())) throw new ApplicationException(BAD_CONTENT);
         String hash = digest(DIGEST_FORMAT.formatted(visibility, ids.stream().map(SocialPage::id).toList(), body));
         Prior previous = prior(viewer, input.clientRequestId, false, hash);
         if (previous != null) return new Published(Long.toString(previous.id), previous.status, millis(previous.publishedAt));
@@ -137,7 +139,7 @@ public class SocialWriter {
     public void narrow(String viewer, long id, String visibility, Integer version) {
         Post post = lock(id);
         if (!viewer.equals(post.author) || !PUBLISHED.equals(post.status)) throw unavailable();
-        if (!Objects.equals(version, post.version)) throw new ApplicationException(409, VERSION_CONFLICT);
+        if (!Objects.equals(version, post.version)) throw new ApplicationException(HttpStatus.CONFLICT.value(), VERSION_CONFLICT);
         if (!SELF.equals(visibility) || !FRIENDS.equals(post.visibility)) throw new ApplicationException(NARROW_ONLY);
         fanout.refresh(id, INVALIDATE);
         db.update(NARROW, id);
@@ -165,7 +167,7 @@ public class SocialWriter {
     public Commented comment(String viewer, Comment input) {
         policy.requireInteraction(viewer);
         long postId = SocialPage.id(input.postId);
-        String text = validate(input.body, 300);
+        String text = validate(input.body, MAX_COMMENT_LENGTH);
         if (text.isBlank()) throw new ApplicationException(COMMENT_REQUIRED);
         Long rootId = input.rootId == null || input.rootId.isBlank() ? null : SocialPage.id(input.rootId);
         String hash = digest(DIGEST_FORMAT.formatted(postId, rootId, text));

@@ -1,6 +1,7 @@
 package io.github.xiaotang.novartc.server.Interceptor;
 
 import io.github.xiaotang.novartc.common.util.JacksonUtil;
+import io.github.xiaotang.novartc.server.social.constants.SocialTimelineConstants;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
@@ -41,8 +42,8 @@ public class LogInterceptor implements HandlerInterceptor {
 
         String method = request.getMethod();
         String uri = request.getRequestURI();
-        if (request.getServletPath().startsWith("/api/social/") || request.getServletPath().startsWith("/admin/social/")) {
-            logger.info("动态请求: {} {} 状态={} 耗时={}ms", method, request.getServletPath(), response.getStatus(), duration);
+        if (SocialTimelineConstants.isSocialPath(request.getServletPath())) {
+            logger.info(SocialTimelineConstants.REQUEST_LOG, method, request.getServletPath(), response.getStatus(), duration);
             return;
         }
         String queryString = request.getQueryString();

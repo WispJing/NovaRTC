@@ -4,6 +4,12 @@ package io.github.xiaotang.novartc.server.social.constants;
 public final class SocialModerationConstants {
     private SocialModerationConstants() {}
 
+    public static final int MAX_REPORT_REASON_LENGTH = 500;
+    public static final int MAX_OPERATOR_REASON_LENGTH = 160;
+    public static final int CASE_PAGE_SIZE = 20;
+    public static final int MIN_RESTRICTION_MINUTES = 1;
+    public static final int MAX_RESTRICTION_MINUTES = 525600;
+
     public static final String REPORT_ROOT = SocialValues.API_ROOT + "/report";
     public static final String CREATE_PATH = "/create";
     public static final String APPEAL_PATH = "/appeal";
@@ -99,7 +105,7 @@ public final class SocialModerationConstants {
     public static final String APPEAL_DENIED = "复核未通过";
     public static final String REVIEW_DENIED = "审核未通过";
     public static final String OPERATOR_CONFLICT = "不能处置关联工单";
-    public static final String INVALID_DURATION = "禁发期限应为 1 至 525600 分钟";
+    public static final String INVALID_DURATION = "禁发期限应为 " + MIN_RESTRICTION_MINUTES + " 至 " + MAX_RESTRICTION_MINUTES + " 分钟";
     public static final String INVALID_RESTRICTION = "仅可对已确认下架的工单禁发";
     public static final String ALREADY_RESTRICTED = "该用户已有生效中的禁发策略";
     public static final String NOT_RESTRICTED = "该工单没有可解除的禁发策略";

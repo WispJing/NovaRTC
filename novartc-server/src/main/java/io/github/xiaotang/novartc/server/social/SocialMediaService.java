@@ -45,7 +45,7 @@ public class SocialMediaService {
         Long id = transactions.execute(status -> {
             lockOwner(userId);
             long pending = db.selectOne(COUNT_PENDING, Map.of(OWNER, userId));
-            if (pending >= 90) throw new ApplicationException(PENDING_LIMIT);
+            if (pending >= MAX_PENDING_IMAGES) throw new ApplicationException(PENDING_LIMIT);
             // 自增 ID 经 MyBatis 回填到当前命令的可写参数，不能使用不可变 Map。
             Map<String, Object> params = new HashMap<>();
             params.put(OWNER, userId);
@@ -70,7 +70,7 @@ public class SocialMediaService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void bind(String userId, long postId, List<String> mediaIds) {
         if (mediaIds == null || mediaIds.isEmpty()) return;
-        if (mediaIds.size() > 9) throw new ApplicationException(IMAGE_LIMIT);
+        if (mediaIds.size() > MAX_POST_IMAGES) throw new ApplicationException(IMAGE_LIMIT);
         List<Long> ids = mediaIds.stream().map(this::parseId).toList();
         if (ids.stream().distinct().count() != ids.size()) throw new ApplicationException(IMAGE_DUPLICATE);
         for (Long id : ids.stream().sorted().toList()) {

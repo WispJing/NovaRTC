@@ -11,11 +11,13 @@ import java.util.List;
 import java.util.Map;
 
 import static io.github.xiaotang.novartc.server.social.SocialPage.*;
+import static io.github.xiaotang.novartc.server.social.constants.SocialTimelineConstants.*;
+import static io.github.xiaotang.novartc.server.social.constants.SocialValues.API_ROOT;
 
-/** 朋友圈用户接口；所有身份均取自 IM 登录会话，业务 ID 以字符串传输。 */
+/** 动态用户接口；所有身份均取自 IM 登录会话，业务 ID 以字符串传输。 */
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("/api/social")
+@RequestMapping(API_ROOT)
 public class SocialController {
     private final SocialReader reader;
     private final SocialWriter writer;
@@ -92,7 +94,7 @@ public class SocialController {
 
     @PostMapping("/notice/unread")
     public Map<String, Long> unread() {
-        return Map.of("count", notices.unread(viewer()));
+        return Map.of(COUNT, notices.unread(viewer()));
     }
 
     @PostMapping("/notice/read")
@@ -102,7 +104,7 @@ public class SocialController {
 
     @PostMapping("/sync")
     public Map<String, Object> sync() {
-        return Map.of("unread", notices.unread(viewer()), "latestPostId", reader.latest(viewer()));
+        return Map.of(UNREAD, notices.unread(viewer()), LATEST_POST_ID, reader.latest(viewer()));
     }
 
     @PostMapping("/preference/set")

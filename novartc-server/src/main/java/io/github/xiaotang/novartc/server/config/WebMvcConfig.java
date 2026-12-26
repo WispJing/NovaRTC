@@ -5,6 +5,7 @@ import io.github.xiaotang.novartc.server.Interceptor.AdminTokenInterceptor;
 import io.github.xiaotang.novartc.server.Interceptor.LogInterceptor;
 import io.github.xiaotang.novartc.server.Interceptor.TokenInterceptor;
 import io.github.xiaotang.novartc.server.social.SocialGuard;
+import io.github.xiaotang.novartc.server.social.constants.SocialTimelineConstants;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -36,7 +37,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/error"
                 );
 
-        registry.addInterceptor(socialGuard).addPathPatterns("/api/social/**");
+        registry.addInterceptor(socialGuard).addPathPatterns(SocialTimelineConstants.ROOT_PATTERN);
 
         registry.addInterceptor(adminTokenInterceptor)
                 .addPathPatterns("/admin/**")

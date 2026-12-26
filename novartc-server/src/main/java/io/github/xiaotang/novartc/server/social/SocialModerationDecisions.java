@@ -42,7 +42,7 @@ public class SocialModerationDecisions {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void decide(long reportId, String operator, Decision input) {
-        String reason = SocialModerationCases.reason(input.reason(), 160);
+        String reason = SocialModerationCases.reason(input.reason(), MAX_OPERATOR_REASON_LENGTH);
         Ticket ticket = cases.assigned(reportId, operator);
         Target target = cases.lockTarget(ticket.type(), ticket.targetId(), ticket.postId());
         String after = next(ticket, target, input.action());
@@ -94,11 +94,13 @@ public class SocialModerationDecisions {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void restrict(long reportId, String operator, Restriction input) {
         if (input.enabled() == null) throw new ApplicationException(INVALID_RESTRICTION);
-        String reason = SocialModerationCases.reason(input.reason(), 160);
+        String reason = SocialModerationCases.reason(input.reason(), MAX_OPERATOR_REASON_LENGTH);
         Ticket ticket = cases.ticket(reportId);
         if (operator.equals(ticket.author()) || operator.equals(ticket.reporter())) throw new ApplicationException(OPERATOR_CONFLICT);
         if (input.enabled()) {
-            if (input.minutes() == null || input.minutes() < 1 || input.minutes() > 525600) throw new ApplicationException(INVALID_DURATION);
+            if (input.minutes() == null || input.minutes() < MIN_RESTRICTION_MINUTES || input.minutes() > MAX_RESTRICTION_MINUTES) {
+                throw new ApplicationException(INVALID_DURATION);
+            }
             Target target = cases.lockTarget(ticket.type(), ticket.targetId(), ticket.postId());
             if (!HIDDEN.equals(ticket.after()) || !HIDDEN.equals(target.status())
                     || !(HIDE.equals(ticket.decision()) || (REVIEW.equals(ticket.kind()) && REJECT.equals(ticket.decision())))) {

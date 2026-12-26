@@ -3,25 +3,28 @@ package io.github.xiaotang.novartc.server.social;
 import io.github.xiaotang.novartc.common.exception.ApplicationException;
 import io.github.xiaotang.novartc.server.util.MinioUrlResolver;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.*;
+import java.util.function.Function;
+import java.util.function.ToLongFunction;
 
-import static io.github.xiaotang.novartc.server.social.SocialPolicy.*;
 import static io.github.xiaotang.novartc.server.social.SocialPage.*;
+import static io.github.xiaotang.novartc.server.social.SocialPolicy.unavailable;
+import static io.github.xiaotang.novartc.server.social.constants.SocialTimelineConstants.*;
+import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
 
 /** 先对候选动态分页，再批量加载经可见性过滤的媒体和互动，避免逐帖查询。 */
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class SocialReader {
-    private final NamedParameterJdbcTemplate db;
+    private final SqlSessionTemplate db;
     private final SocialPage pages;
     private final SocialPolicy policy;
     private final MinioUrlResolver urls;
@@ -30,133 +33,113 @@ public class SocialReader {
     public record Comment(String id, Person author, String text, String rootId, String replyTo, long createdAt) {}
     public record Media(String id, int width, int height) {}
     public record Preference(Person user, boolean muted, boolean blocked) {}
-    private record Indexed<T>(long id, T item) {}
-    private record Row(long id, Person author, String body, String status, String visibility, int version,
-                       long createdAt, Long publishedAt) {}
     public record Card(String id, Person author, String body, String status, String visibility, int version,
                        long createdAt, Long publishedAt, List<Media> media, boolean likedByMe, long visibleLikeCount,
                        List<Person> likes, long visibleCommentCount, List<Comment> commentPreview) {}
 
-    static final String PERSON = "u.id AS uid,u.username,u.avatar_url";
-    private static final String COLUMNS = "SELECT p.id,p.body,p.status,p.visibility,p.version,p.created_at,p.published_at," + PERSON
-            + " FROM im_post p JOIN im_user u ON u.id=p.author_id AND u.is_deleted=0 WHERE ";
-    private static final String LIKES = " FROM im_post_like l JOIN im_post p ON p.id=l.post_id JOIN im_user u ON u.id=l.user_id "
-            + " WHERE l.active=1 AND " + READ + " AND " + actor("l.user_id");
-    private static final String COMMENTS = "SELECT c.id,c.body,c.root_id,c.created_at,c.post_id,ru.username AS reply_to," + PERSON
-            + COMMENT_FROM + " JOIN im_user u ON u.id=c.author_id LEFT JOIN im_user ru ON ru.id=r.author_id WHERE " + READ + " AND " + COMMENT;
+    // 查询投影按 XML 列顺序构造；未发布动态只返回状态，不加载互动和媒体。
+    record FeedQuery(String viewer, String owner, boolean mine, LocalDateTime ts, long edge, int take) {}
+    record Row(long id, String uid, String username, String avatar, String body, String status, String visibility,
+               int version, LocalDateTime createdAt, LocalDateTime publishedAt) {}
+    record MediaRow(long postId, String id, int width, int height) {}
+    record LikePreview(long postId, String uid, String username, String avatar, long total, boolean mine) {}
+    record LikeRow(long id, String uid, String username, String avatar) {}
+    record PreferenceRow(long id, String uid, String username, String avatar, boolean muted, boolean blocked) {}
+    record CommentRow(long id, String uid, String username, String avatar, String body, String rootId,
+                      String replyTo, LocalDateTime createdAt, long postId, long total) {}
 
-    static long millis(ResultSet rs, String field) throws SQLException {
-        return rs.getObject(field, LocalDateTime.class).toInstant(ZoneOffset.UTC).toEpochMilli();
+    private static long millis(LocalDateTime time) {
+        return time.toInstant(ZoneOffset.UTC).toEpochMilli();
     }
 
-    Person person(ResultSet rs) throws SQLException {
-        String userId = rs.getString("uid");
-        return userId == null ? null : new Person(userId, rs.getString("username"), urls.resolve(rs.getString("avatar_url")));
+    Person person(String uid, String username, String avatar) {
+        return uid == null ? null : new Person(uid, username, urls.resolve(avatar));
     }
 
-    private Row row(ResultSet rs, int ignored) throws SQLException {
-        String status = rs.getString("status");
-        return new Row(rs.getLong("id"), person(rs), "PUBLISHED".equals(status) ? rs.getString("body") : "",
-                status, rs.getString("visibility"), rs.getInt("version"), millis(rs, "created_at"),
-                rs.getObject("published_at") == null ? null : millis(rs, "published_at"));
-    }
-
-    private Comment comment(ResultSet rs) throws SQLException {
-        return new Comment(rs.getString("id"), person(rs), rs.getString("body"), rs.getString("root_id"),
-                rs.getString("reply_to"), millis(rs, "created_at"));
+    private Comment comment(CommentRow row) {
+        return new Comment(Long.toString(row.id), person(row.uid, row.username, row.avatar), row.body,
+                row.rootId, row.replyTo, millis(row.createdAt));
     }
 
     public Page<Card> feed(String viewer, String scene, String profile, String cursor, int limit) {
-        boolean personal = "PROFILE".equals(scene);
-        if (!personal && !"FRIENDS".equals(scene)) throw new ApplicationException("该栏目尚未开放");
+        boolean personal = PROFILE.equals(scene);
+        if (!personal && !FRIENDS.equals(scene)) throw new ApplicationException(SCENE_DISABLED);
         if (personal && !policy.canSeeProfile(viewer, profile)) throw unavailable();
         boolean mine = personal && viewer.equals(profile);
-        String scope = viewer + ":feed:" + scene + ":" + (personal ? profile : "");
+        String scope = viewer + FEED_SCOPE + scene + KEY_SEPARATOR + (personal ? profile : EMPTY);
         Boundary edge = pages.parse(scope, cursor);
-        String time = mine ? "p.created_at" : "p.published_at";
-        String predicate = personal ? "p.author_id=:owner AND " + (mine ? "p.status<>'DELETED'" : READ) : FEED;
-        var args = Map.of("v", viewer, "owner", personal ? profile : viewer, "edge", edge.id(),
-                "ts", LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(edge.time()), ZoneOffset.UTC), "take", limit + 1);
-        List<Row> rows = db.query(COLUMNS + predicate + " AND (" + time + ",p.id)<(:ts,:edge) ORDER BY "
-                + time + " DESC,p.id DESC LIMIT :take", args, this::row);
-        Page<Row> page = pages.finish(scope, rows, limit, r -> new Boundary(mine ? r.createdAt : r.publishedAt, r.id));
+        var ts = LocalDateTime.ofInstant(Instant.ofEpochMilli(edge.time()), ZoneOffset.UTC);
+        List<Row> rows = db.selectList(QUERY_FEED, new FeedQuery(viewer, personal ? profile : null, mine, ts, edge.id(), limit + 1));
+        Page<Row> page = pages.finish(scope, rows, limit, r -> new Boundary(millis(mine ? r.createdAt : r.publishedAt), r.id));
         return new Page<>(hydrate(viewer, page.items()), page.nextCursor(), page.hasMore());
     }
 
     public Card detail(String viewer, long postId) {
-        List<Row> rows = db.query(COLUMNS + "p.id=:id AND " + READ, Map.of("v", viewer, "id", postId), this::row);
-        if (rows.isEmpty()) throw unavailable();
-        return hydrate(viewer, rows).getFirst();
+        Row row = db.selectOne(QUERY_DETAIL, Map.of(VIEWER, viewer, ID, postId));
+        if (row == null) throw unavailable();
+        return hydrate(viewer, List.of(row)).getFirst();
     }
 
     private List<Card> hydrate(String viewer, List<Row> rows) {
-        List<Long> ids = rows.stream().filter(r -> "PUBLISHED".equals(r.status)).map(Row::id).toList();
+        List<Long> ids = rows.stream().filter(r -> PUBLISHED.equals(r.status)).map(Row::id).toList();
         Map<Long, List<Media>> media = new HashMap<>();
         Map<Long, List<Person>> likes = new HashMap<>();
         Map<Long, List<Comment>> comments = new HashMap<>();
         Map<Long, Long> counts = new HashMap<>(), totals = new HashMap<>();
         Set<Long> liked = new HashSet<>();
         if (!ids.isEmpty()) {
-            var params = Map.of("v", viewer, "ids", ids);
-            db.query("SELECT id,post_id,width,height FROM im_post_media WHERE state='BOUND' AND post_id IN (:ids) ORDER BY post_id,position", params, rs -> {
-                media.computeIfAbsent(rs.getLong("post_id"), k -> new ArrayList<>()).add(new Media(rs.getString("id"), rs.getInt("width"), rs.getInt("height")));
-            });
-            db.query("SELECT * FROM (SELECT l.post_id," + PERSON + ",COUNT(*) OVER(PARTITION BY l.post_id) AS total,"
-                    + " MAX(l.user_id=:v) OVER(PARTITION BY l.post_id) AS mine,ROW_NUMBER() OVER(PARTITION BY l.post_id ORDER BY l.id DESC) AS rn"
-                    + LIKES + " AND l.post_id IN (:ids)) visible WHERE rn<=8 ORDER BY post_id,rn", params, rs -> {
-                long postId = rs.getLong("post_id");
-                likes.computeIfAbsent(postId, k -> new ArrayList<>()).add(person(rs));
-                counts.put(postId, rs.getLong("total"));
-                if (rs.getBoolean("mine")) liked.add(postId);
-            });
-            db.query("SELECT * FROM (SELECT entries.*, COUNT(*) OVER(PARTITION BY post_id) AS total,"
-                    + " ROW_NUMBER() OVER(PARTITION BY post_id ORDER BY id DESC) AS rn FROM (" + COMMENTS
-                    + " AND c.post_id IN (:ids)) entries) visible WHERE rn<=2 ORDER BY post_id,id", params, rs -> {
-                long postId = rs.getLong("post_id");
-                comments.computeIfAbsent(postId, k -> new ArrayList<>()).add(comment(rs));
-                totals.put(postId, rs.getLong("total"));
-            });
+            var params = Map.of(VIEWER, viewer, IDS, ids);
+            for (var m : db.<MediaRow>selectList(QUERY_MEDIA, params)) {
+                media.computeIfAbsent(m.postId, k -> new ArrayList<>()).add(new Media(m.id, m.width, m.height));
+            }
+            for (var l : db.<LikePreview>selectList(LIKE_PREVIEW, params)) {
+                likes.computeIfAbsent(l.postId, k -> new ArrayList<>()).add(person(l.uid, l.username, l.avatar));
+                counts.put(l.postId, l.total);
+                if (l.mine) liked.add(l.postId);
+            }
+            for (var c : db.<CommentRow>selectList(COMMENT_PREVIEW, params)) {
+                comments.computeIfAbsent(c.postId, k -> new ArrayList<>()).add(comment(c));
+                totals.put(c.postId, c.total);
+            }
         }
-        return rows.stream().map(r -> new Card(Long.toString(r.id), r.author, r.body, r.status, r.visibility, r.version,
-                r.createdAt, r.publishedAt, media.getOrDefault(r.id, List.of()), liked.contains(r.id), counts.getOrDefault(r.id, 0L),
+        return rows.stream().map(r -> new Card(Long.toString(r.id), person(r.uid, r.username, r.avatar), r.body,
+                r.status, r.visibility, r.version, millis(r.createdAt), r.publishedAt == null ? null : millis(r.publishedAt),
+                media.getOrDefault(r.id, List.of()), liked.contains(r.id), counts.getOrDefault(r.id, 0L),
                 likes.getOrDefault(r.id, List.of()), totals.getOrDefault(r.id, 0L), comments.getOrDefault(r.id, List.of()))).toList();
     }
 
     public Page<Comment> comments(String viewer, long postId, String root, String cursor, int limit) {
         policy.requireReadable(viewer, postId);
-        String scope = viewer + ":comments:" + postId + ":" + root;
+        String scope = viewer + COMMENTS_SCOPE + postId + KEY_SEPARATOR + root;
         long parent = root == null || root.isBlank() ? 0 : id(root);
-        var params = Map.of("v", viewer, "post", postId, "parent", parent, "edge", pages.parse(scope, cursor).id(), "take", limit + 1);
-        var rows = db.query(COMMENTS + " AND c.post_id=:post AND (:parent=0 OR c.root_id=:parent) AND c.id<:edge ORDER BY c.id DESC LIMIT :take",
-                params, (rs, i) -> comment(rs));
-        return pages.finish(scope, rows, limit, c -> new Boundary(0, id(c.id)));
+        List<CommentRow> rows = db.selectList(QUERY_COMMENTS, Map.of(VIEWER, viewer, POST_ID, postId,
+                PARENT, parent, EDGE, pages.parse(scope, cursor).id(), TAKE, limit + 1));
+        return indexed(scope, rows, limit, CommentRow::id, this::comment);
     }
 
     public Page<Person> likes(String viewer, long postId, String cursor, int limit) {
         policy.requireReadable(viewer, postId);
-        String scope = viewer + ":likes:" + postId;
-        var rows = db.query("SELECT l.id," + PERSON + LIKES + " AND l.post_id=:post AND l.id<:edge ORDER BY l.id DESC LIMIT :take",
-                Map.of("v", viewer, "post", postId, "edge", pages.parse(scope, cursor).id(), "take", limit + 1),
-                (rs, i) -> new Indexed<>(rs.getLong("id"), person(rs)));
-        return indexed(scope, rows, limit);
+        String scope = viewer + LIKES_SCOPE + postId;
+        List<LikeRow> rows = db.selectList(QUERY_LIKES, Map.of(VIEWER, viewer, POST_ID, postId,
+                EDGE, pages.parse(scope, cursor).id(), TAKE, limit + 1));
+        return indexed(scope, rows, limit, LikeRow::id, r -> person(r.uid, r.username, r.avatar));
     }
 
     public Page<Preference> preferences(String viewer, String cursor, int limit) {
-        String scope = viewer + ":preferences";
-        var rows = db.query("SELECT b.id,b.muted,b.blocked," + PERSON + " FROM im_social_preference b JOIN im_user u ON u.id=b.target_id "
-                + "WHERE b.owner_id=:v AND (b.muted=1 OR b.blocked=1) AND b.id<:edge ORDER BY b.id DESC LIMIT :take",
-                Map.of("v", viewer, "edge", pages.parse(scope, cursor).id(), "take", limit + 1),
-                (rs, i) -> new Indexed<>(rs.getLong("id"), new Preference(person(rs), rs.getBoolean("muted"), rs.getBoolean("blocked"))));
-        return indexed(scope, rows, limit);
+        String scope = viewer + PREFERENCES_SCOPE;
+        List<PreferenceRow> rows = db.selectList(QUERY_PREFERENCES, Map.of(VIEWER, viewer,
+                EDGE, pages.parse(scope, cursor).id(), TAKE, limit + 1));
+        return indexed(scope, rows, limit, PreferenceRow::id,
+                r -> new Preference(person(r.uid, r.username, r.avatar), r.muted, r.blocked));
     }
 
-    private <T> Page<T> indexed(String scope, List<Indexed<T>> rows, int limit) {
-        var page = pages.finish(scope, rows, limit, entry -> new Boundary(0, entry.id));
-        return new Page<>(page.items().stream().map(Indexed::item).toList(), page.nextCursor(), page.hasMore());
+    private <R, T> Page<T> indexed(String scope, List<R> rows, int limit, ToLongFunction<R> key, Function<R, T> convert) {
+        var page = pages.finish(scope, rows, limit, entry -> new Boundary(0, key.applyAsLong(entry)));
+        return new Page<>(page.items().stream().map(convert).toList(), page.nextCursor(), page.hasMore());
     }
 
     public String latest(String viewer) {
-        return db.query("SELECT p.id FROM im_post p WHERE p.author_id<>:v AND " + FEED
-                + " ORDER BY p.published_at DESC,p.id DESC LIMIT 1", Map.of("v", viewer), (rs, i) -> rs.getString(1)).stream().findFirst().orElse("");
+        String latest = db.selectOne(QUERY_LATEST, Map.of(VIEWER, viewer));
+        return latest == null ? EMPTY : latest;
     }
 }
