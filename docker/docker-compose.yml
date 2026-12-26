@@ -71,6 +71,7 @@ services:
       retries: 5
       start_period: 60s
 
+  # 本地开发优先缩小进程堆和缓存，不设置过紧的容器硬上限，给堆外内存和峰值负载留空间。
   # ES
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.13.4
@@ -80,7 +81,7 @@ services:
     environment:
       - discovery.type=single-node
       - xpack.security.enabled=false
-      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+      - ES_JAVA_OPTS=-Xms${ES_HEAP_SIZE:-512m} -Xmx${ES_HEAP_SIZE:-512m}
       - TZ=UTC
     ports:
       - "9200:9200"
@@ -95,13 +96,14 @@ services:
       - novartc-net
     environment:
       - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      - NODE_OPTIONS=--max-old-space-size=${KIBANA_OLD_SPACE_MB:-1024}
     depends_on:
       - elasticsearch
   filebeat:
     image: docker.elastic.co/beats/filebeat:8.13.4
     container_name: filebeat
     user: root
-    command: [ "--strict.perms=false" ]
+    command: [ "--strict.perms=false", "-E", "queue.mem.events=${FILEBEAT_QUEUE_EVENTS:-1024}" ]
     networks:
       - novartc-net
     volumes:
@@ -119,7 +121,12 @@ services:
       - -ec
       - |
         install -m 0644 /tmp/novartc.cnf /etc/mysql/conf.d/my.cnf
-        exec docker-entrypoint.sh mysqld
+        # 仅覆盖本地 Compose 的缓存预算，保留连接数、数据包上限和持久化设置。
+        exec docker-entrypoint.sh mysqld \
+          --innodb-buffer-pool-size="${MYSQL_BUFFER_POOL_SIZE:-256M}" \
+          --innodb-buffer-pool-instances=1 \
+          --innodb-log-buffer-size=16M \
+          --temptable-max-ram=128M
     ports:
       - "3307:3306"           # 映射主机 3306 端口，如主机已占用可改为其他端口（例如 3307:3306）
     networks:
@@ -182,6 +189,8 @@ services:
       - ./mongodb/config:/data/configdb             # 配置数据目录（分片集群用，单实例也可留）
       # 可选：挂载初始化脚本（自动创建用户/集合）
       # - ./mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
+    # 避免 WiredTiger 按宿主机内存自动放大缓存。
+    command: [ "mongod", "--wiredTigerCacheSizeGB", "${MONGO_WT_CACHE_GB:-0.25}" ]
     restart: unless-stopped
     healthcheck:
       test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
@@ -198,6 +207,9 @@ services:
       - "9876:9876"
     networks:
       - novartc-net
+    environment:
+      JAVA_OPT_EXT: >-
+        -Xms64m -Xmx${ROCKETMQ_NAMESRV_HEAP_SIZE:-256m} -Xmn32m
     command: sh mqnamesrv
   broker:
     image: apache/rocketmq:4.9.6
@@ -208,11 +220,15 @@ services:
     networks:
       - novartc-net
     environment:
-      - NAMESRV_ADDR=namesrv:9876
-      - TZ=UTC
+      NAMESRV_ADDR: namesrv:9876
+      TZ: UTC
       # 镜像内 JDK 8u372 在 cgroup v2 环境下初始化 OperatingSystemMXBean 会 NPE，
       # 导致 StoreUtil 静态初始化失败、新消费组无法拉取位点；关闭容器感知规避
-      - JAVA_OPT_EXT=-XX:-UseContainerSupport
+      # 追加参数覆盖镜像默认堆；不在启动时预触碰整块初始堆。
+      JAVA_OPT_EXT: >-
+        -XX:-UseContainerSupport -XX:-AlwaysPreTouch
+        -Xms256m -Xmx${ROCKETMQ_BROKER_HEAP_SIZE:-512m} -Xmn128m
+        -XX:MaxDirectMemorySize=${ROCKETMQ_BROKER_DIRECT_SIZE:-512m}
     depends_on:
       - namesrv
     volumes:
@@ -234,7 +250,7 @@ services:
       JAVA_OPTS: >
         -Drocketmq.namesrv.addr=namesrv:9876
         -Drocketmq.config.loginRequired=true
-        -Xmx256M -Xms256M
+        -Xmx256M -Xms64M
     volumes:
       - ./dashboard/users.properties:/tmp/rocketmq-console/data/users.properties:ro  # 挂载用户文件
       - ./dashboard/logs:/tmp/rocketmq-console/logs
