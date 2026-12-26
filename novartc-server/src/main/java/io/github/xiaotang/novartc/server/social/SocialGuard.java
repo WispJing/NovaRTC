@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
+import org.springframework.web.cors.CorsUtils;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.HandlerMapping;
 
@@ -29,6 +30,8 @@ public class SocialGuard implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        // 跨域预检不携带登录凭据，实际业务请求仍需经过权限和限流检查。
+        if (CorsUtils.isPreFlightRequest(request)) return true;
         response.setHeader(HttpHeaders.CACHE_CONTROL, NO_STORE);
         String viewer = UserContextHolder.getUserId();
         policy.requireAccess(viewer);

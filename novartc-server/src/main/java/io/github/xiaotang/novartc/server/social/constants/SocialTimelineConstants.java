@@ -24,7 +24,6 @@ public final class SocialTimelineConstants {
     public static final String LIKES_SCOPE = ":likes:";
     public static final String PREFERENCES_SCOPE = ":preferences";
     public static final String KEY_SEPARATOR = ":";
-    public static final String USER_SEPARATOR = ",";
     public static final String EMPTY = "";
     public static final String MAC_ALGORITHM = "HmacSHA256";
     public static final String SIGN_SEPARATOR = "\n";
@@ -48,8 +47,6 @@ public final class SocialTimelineConstants {
 
     public static final String UNAVAILABLE = "内容不可用";
     public static final String ACCESS_DENIED = "动态尚未向当前账号开放";
-    public static final String PUBLISH_DISABLED = "动态发布暂时关闭";
-    public static final String INTERACTION_DISABLED = "动态互动暂时关闭";
     public static final String SCENE_DISABLED = "该栏目尚未开放";
     public static final String SECRET_TOO_SHORT = "动态游标密钥至少 32 字节";
     public static final String INVALID_CURSOR = "分页已失效，请刷新";

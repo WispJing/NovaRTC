@@ -17,7 +17,6 @@ import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
 public class SocialFanout {
     private final SocialNoticeMapper noticeMapper;
     private final SocialEvents events;
-    private final SocialPolicy policy;
 
     public record Audience(String author, String visibility) {}
     public record Recipients(String author, String actor, String parent, boolean excludeMuted) {}
@@ -39,7 +38,7 @@ public class SocialFanout {
         if (!FRIENDS.equals(post.visibility())) return;
         List<String> recipients = noticeMapper.recipients(new Recipients(post.author(), actor, parent, publish));
         for (String recipient : recipients) {
-            if (policy.enabledFor(recipient)) events.send(recipient, kind, postId);
+            events.send(recipient, kind, postId);
         }
     }
 }

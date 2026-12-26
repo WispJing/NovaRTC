@@ -8,10 +8,6 @@ public final class SocialValues {
 
     public static final String API_ROOT = "/api/social";
     public static final String ADMIN_ROOT = "/admin/social";
-    public static final String ENABLED_PROPERTY = "${novartc.social.enabled:false}";
-    public static final String ALLOW_USERS = "${novartc.social.allow-users:}";
-    public static final String PUBLISH_SWITCH = "${novartc.social.publish:true}";
-    public static final String INTERACT_SWITCH = "${novartc.social.interact:true}";
     public static final String CURSOR_SECRET = "${novartc.social.cursor-secret:}";
     // 新记录使用 uuid32；迁移前已发给客户端的十进制 ID 保持有效。
     public static final Pattern SOCIAL_ID_PATTERN = Pattern.compile("[0-9a-f]{32}|[1-9][0-9]{0,18}");

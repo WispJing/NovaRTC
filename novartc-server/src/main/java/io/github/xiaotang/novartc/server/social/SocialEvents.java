@@ -28,7 +28,6 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 import static io.github.xiaotang.novartc.server.social.constants.SocialEventConstants.*;
-import static io.github.xiaotang.novartc.server.social.constants.SocialValues.ENABLED_PROPERTY;
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.INVALIDATE;
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.PENDING;
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.READ;
@@ -38,7 +37,7 @@ import static io.github.xiaotang.novartc.server.social.constants.SocialValues.RE
 @Service
 @RequiredArgsConstructor
 public class SocialEvents {
-    @Value(ENABLED_PROPERTY) private boolean enabled;
+    @Value(POLL_INTERVAL) private long pollIntervalSeconds;
     private final SocialEventMapper eventMapper;
     private final PlatformTransactionManager transactionManager;
     private final ChatDispatchService transport;
@@ -91,8 +90,8 @@ public class SocialEvents {
 
     @EventListener(ApplicationReadyEvent.class)
     public void start() {
-        if (!enabled) return;
-        workers.scheduleWithFixedDelay(this::wake, 0, 1, TimeUnit.SECONDS);
+        // 提交后会主动唤醒；定时轮询用于恢复遗漏和到期重试。
+        workers.scheduleWithFixedDelay(this::wake, 0, Math.max(1, pollIntervalSeconds), TimeUnit.SECONDS);
         workers.scheduleWithFixedDelay(this::archive, 1, 10, TimeUnit.MINUTES);
     }
 

@@ -20,6 +20,7 @@ public final class SocialEventConstants {
     public static final String READ_ONLY_EVENT = "只读事务不能写入朋友圈提示";
 
     public static final String WORKER_PREFIX = "social-delivery-";
+    public static final String POLL_INTERVAL = "${novartc.social.outbox-poll-interval-seconds:60}";
     public static final String CURSOR_STATE = "HEAD";
     public static final String SENT_STATE = "SENT";
     public static final String DEAD_STATE = "DEAD";

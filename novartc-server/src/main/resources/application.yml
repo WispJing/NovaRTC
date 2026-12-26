@@ -12,13 +12,8 @@ mybatis-plus:
     - classpath*:/mapper/**/*.xml
     - classpath*:/mappers/**/*.xml
 
-# P1 灰度：先迁移并完成私有桶配置，再开启；空名单表示向全部已登录账号开放。
 novartc:
   social:
-    enabled: ${NOVARTC_SOCIAL_ENABLED:false}
-    allow-users: ${NOVARTC_SOCIAL_ALLOW_USERS:}
-    publish: ${NOVARTC_SOCIAL_PUBLISH:true}
-    interact: ${NOVARTC_SOCIAL_INTERACT:true}
     cursor-secret: ${NOVARTC_SOCIAL_CURSOR_SECRET:}
     media:
       bucket: ${NOVARTC_SOCIAL_MEDIA_BUCKET:}
