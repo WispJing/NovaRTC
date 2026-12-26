@@ -10,11 +10,24 @@ public interface SocialEventMapper {
     record NewEvent(String id, Target target) {}
     record Enqueue(List<NewEvent> rows, String pending) {}
     record Cursor(String id, String recipient, String kind, String state) {}
-    record Result(Event event, String state, int delay, String pending) {}
+
+    record Result(Event event, String state, String pending) {
+    }
+
+    record Lookup(String id, String pending) {
+    }
+
+    record Page(String after, String pending, int size) {
+    }
     record Replay(String id, String pending, String dead) {}
 
     int enqueue(Enqueue batch);
-    Event nextDue(String pending);
+
+    List<String> pendingIds(Page page);
+
+    String lockedState(String id);
+
+    Event lockEvent(Lookup lookup);
     int bumpCursor(Cursor cursor);
     long getVersion(Cursor cursor);
     int claim(Event event);

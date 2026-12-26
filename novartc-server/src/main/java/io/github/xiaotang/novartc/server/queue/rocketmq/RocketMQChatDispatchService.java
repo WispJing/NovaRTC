@@ -129,7 +129,7 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
                 throw new IllegalStateException("RocketMQ 未确认接收: " + (sendResult == null ? null : sendResult.getSendStatus()));
             }
         } catch (RuntimeException e) {
-            // 朋友圈事件由 MySQL Outbox 负责补投，Broker 未确认时不能吞掉异常。
+            // 朋友圈事件由上游 MQ 消费者重试，Broker 未确认时不能吞掉异常。
             if (ChatDeliveryGuard.isBody(message) || message.getMessageType() == ChatMessage.MessageType.SOCIAL_EVENT) throw e;
             logger.error("RocketMQ 通知投递失败: tag={}, messageId={}", tag, message.getMessageId(), e);
         }

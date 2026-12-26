@@ -8,6 +8,8 @@ import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.github.xiaotang.novartc.server.queue.common.ChatDeliveryGuard;
 import io.github.xiaotang.novartc.server.queue.common.InstanceIdProvider;
 import io.github.xiaotang.novartc.server.queue.common.RocketMQHeader;
+import io.github.xiaotang.novartc.server.social.SocialEvents;
+import io.github.xiaotang.novartc.server.social.constants.SocialEventConstants;
 import jakarta.annotation.PreDestroy;
 import org.apache.rocketmq.client.consumer.DefaultMQPushConsumer;
 import org.apache.rocketmq.client.consumer.listener.ConsumeConcurrentlyStatus;
@@ -56,6 +58,42 @@ public class RocketMQConsumerConfig {
     private DefaultMQPushConsumer chatConsumer;
     private DefaultMQPushConsumer presenceConsumer;
     private DefaultMQPushConsumer tokenKickConsumer;
+
+    /**
+     * 所有实例共用消费组，只有领取实例负责调用既有的跨节点路由。
+     */
+    @Bean(destroyMethod = "shutdown")
+    public DefaultMQPushConsumer socialEventConsumer(SocialEvents events) throws Exception {
+        DefaultMQPushConsumer consumer = new DefaultMQPushConsumer(SocialEventConstants.CONSUMER_GROUP);
+        consumer.setNamesrvAddr(nameServer);
+        consumer.setConsumeFromWhere(ConsumeFromWhere.CONSUME_FROM_FIRST_OFFSET);
+        consumer.setMessageModel(MessageModel.CLUSTERING);
+        consumer.setConsumeMessageBatchMaxSize(1);
+        consumer.setMaxReconsumeTimes(SocialEventConstants.MAX_RETRIES);
+        consumer.subscribe(SocialEventConstants.TOPIC, SocialEventConstants.ALL_TAGS);
+        consumer.registerMessageListener((MessageListenerConcurrently) (messages, context) -> {
+            for (MessageExt message : messages) {
+                try {
+                    boolean retry = false;
+                    for (String id : SocialTransactionProducer.ids(message)) {
+                        try {
+                            events.deliver(id);
+                        } catch (RuntimeException failure) {
+                            retry = true;
+                            logger.warn(SocialEventConstants.CONSUME_FAILED, message.getMsgId(), message.getReconsumeTimes(), failure);
+                        }
+                    }
+                    if (retry) return ConsumeConcurrentlyStatus.RECONSUME_LATER;
+                } catch (RuntimeException failure) {
+                    logger.error(SocialEventConstants.CONSUME_FAILED, message.getMsgId(), message.getReconsumeTimes(), failure);
+                    return ConsumeConcurrentlyStatus.RECONSUME_LATER;
+                }
+            }
+            return ConsumeConcurrentlyStatus.CONSUME_SUCCESS;
+        });
+        consumer.start();
+        return consumer;
+    }
 
     @Bean
     public DefaultMQPushConsumer chatMessageConsumer() throws Exception {

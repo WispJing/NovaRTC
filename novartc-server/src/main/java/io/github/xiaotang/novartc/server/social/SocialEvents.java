@@ -5,10 +5,10 @@ import io.github.xiaotang.novartc.server.mapper.SocialEventMapper;
 import io.github.xiaotang.novartc.server.mapper.SocialEventMapper.*;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.github.xiaotang.novartc.server.queue.ChatDispatchService;
+import io.github.xiaotang.novartc.server.queue.rocketmq.SocialTransactionProducer;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
@@ -20,11 +20,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 import static io.github.xiaotang.novartc.server.social.constants.SocialEventConstants.*;
@@ -32,18 +32,19 @@ import static io.github.xiaotang.novartc.server.social.constants.SocialValues.IN
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.PENDING;
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.READ;
 
-/** 业务事务仅写提示，交接在专用线程执行；中断后由同一份发件箱恢复。 */
+/**
+ * 同事务保存提示和预发送 MQ 消息，消费者凭事件 ID 交接。
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class SocialEvents {
-    @Value(POLL_INTERVAL) private long pollIntervalSeconds;
+    private final Optional<SocialTransactionProducer> producer;
     private final SocialEventMapper eventMapper;
     private final PlatformTransactionManager transactionManager;
     private final ChatDispatchService transport;
     private final ScheduledExecutorService workers = Executors.newScheduledThreadPool(4,
             Thread.ofPlatform().daemon().name(WORKER_PREFIX, 0).factory());
-    private final Semaphore slots = new Semaphore(4);
 
     public record Event(String id, String recipient, String kind, String postId, long version, int attempt) {}
 
@@ -77,21 +78,51 @@ public class SocialEvents {
         public void beforeCommit(boolean readOnly) {
             if (readOnly) throw new IllegalStateException(READ_ONLY_EVENT);
             var rows = targets.stream().map(target -> new NewEvent(StringUtil.uuid32(), target)).toList();
-            for (int first = 0; first < rows.size(); first += 200) {
-                eventMapper.enqueue(new Enqueue(rows.subList(first, Math.min(first + 200, rows.size())), PENDING));
+            for (int first = 0; first < rows.size(); first += MESSAGE_SIZE) {
+                var part = rows.subList(first, Math.min(first + MESSAGE_SIZE, rows.size()));
+                eventMapper.enqueue(new Enqueue(part, waitingState()));
+                submit(part.stream().map(NewEvent::id).toList());
             }
         }
+    }
 
-        @Override
-        public void afterCommit() {
-            wake();
+    private String waitingState() {
+        return producer.isPresent() ? QUEUED : PENDING;
+    }
+
+    private void submit(List<String> ids) {
+        if (producer.isPresent()) {
+            producer.get().prepare(ids);
+            return;
         }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                ids.forEach(id -> scheduleLocal(id, 0));
+            }
+        });
     }
 
     @EventListener(ApplicationReadyEvent.class)
     public void start() {
-        // 提交后会主动唤醒；定时轮询用于恢复遗漏和到期重试。
-        workers.scheduleWithFixedDelay(this::wake, 0, Math.max(1, pollIntervalSeconds), TimeUnit.SECONDS);
+        // 仅启动时接管旧版或单机模式遗留的 PENDING，不重发由 Broker 管理的 QUEUED。
+        String after = null;
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        while (true) {
+            List<String> ids = eventMapper.pendingIds(new Page(after, PENDING, MESSAGE_SIZE));
+            if (ids.isEmpty()) break;
+            if (producer.isPresent()) {
+                transaction.executeWithoutResult(status -> {
+                    List<String> acquired = ids.stream()
+                            .filter(id -> eventMapper.replay(new Replay(id, QUEUED, PENDING)) == 1).toList();
+                    if (!acquired.isEmpty()) submit(acquired);
+                });
+            } else {
+                ids.forEach(id -> scheduleLocal(id, 0));
+            }
+            after = ids.getLast();
+            if (ids.size() < MESSAGE_SIZE) break;
+        }
         workers.scheduleWithFixedDelay(this::archive, 1, 10, TimeUnit.MINUTES);
     }
 
@@ -100,32 +131,39 @@ public class SocialEvents {
         workers.shutdown();
     }
 
-    private void wake() {
-        if (!slots.tryAcquire()) return;
-        try {
-            workers.execute(() -> {
-                try {
-                    TransactionTemplate transaction = new TransactionTemplate(transactionManager);
-                    for (int i = 0; i < 128 && !workers.isShutdown(); i++) {
-                        Event event = transaction.execute(status -> claim());
-                        if (event == null) return;
-                        dispatch(event);
-                    }
-                } catch (RuntimeException e) {
-                    log.error(RECOVERY_LOG, e.getClass().getSimpleName());
-                } finally {
-                    slots.release();
-                }
-            });
-        } catch (RejectedExecutionException stopped) {
-            slots.release();
-        }
+    private void scheduleLocal(String id, int retry) {
+        if (workers.isShutdown()) return;
+        long delay = retry == 0 ? 0 : 1L << Math.min(9, retry - 1);
+        workers.schedule(() -> {
+            try {
+                deliver(id);
+            } catch (RuntimeException failure) {
+                log.warn(RETRY_LOG, id, retry, failure);
+                scheduleLocal(id, retry + 1);
+            }
+        }, delay, TimeUnit.SECONDS);
     }
 
-    /** MySQL 8 跳过其他实例已锁定的任务。短事务只做领取和版本分配，不跨网络调用持锁。 */
-    private Event claim() {
-        Event event = eventMapper.nextDue(PENDING);
+    /**
+     * 已完成的 ID 直接确认；租约仍有效时不能确认，否则前一个消费者宕机会丢失事件。
+     */
+    public void deliver(String id) {
+        Event event = new TransactionTemplate(transactionManager).execute(status -> claim(id));
+        if (event == null) return;
+        try {
+            dispatch(event);
+        } catch (RuntimeException failure) {
+            boolean dead = producer.isEmpty() && event.attempt() >= 10;
+            eventMapper.defer(new Result(event, dead ? DEAD_STATE : waitingState(), waitingState()));
+            throw failure;
+        }
+        eventMapper.complete(new Result(event, SENT_STATE, waitingState()));
+    }
+
+    private Event claim(String id) {
+        Event event = eventMapper.lockEvent(new Lookup(id, waitingState()));
         if (event == null) return null;
+        if (event.attempt() == 0) throw new IllegalStateException(BUSY);
         if (event.version() == 0) {
             Cursor cursor = new Cursor(StringUtil.uuid32(), event.recipient(), event.kind(), CURSOR_STATE);
             eventMapper.bumpCursor(cursor);
@@ -145,23 +183,14 @@ public class SocialEvents {
                 .setTimestamp(Instant.now().toEpochMilli()).setSender(ChatMessage.User.newBuilder().setUserId(EVENT_SENDER))
                 .setSingleChatInfo(ChatMessage.SingleChatInfo.newBuilder().setUser1Id(EVENT_SENDER).setUser2Id(event.recipient()))
                 .setSocialEvent(payload).build();
-        try {
-            transport.dispatch(frame);
-        } catch (RuntimeException failure) {
-            boolean dead = event.attempt() >= 10;
-            int delay = 1 << Math.min(9, event.attempt() - 1);
-            eventMapper.defer(new Result(event, dead ? DEAD_STATE : PENDING, delay, PENDING));
-            if (dead) log.error(DEAD_LOG, event.id(), failure.getClass().getSimpleName());
-            else log.warn(RETRY_LOG, event.id(), event.attempt());
-            return;
-        }
-        eventMapper.complete(new Result(event, SENT_STATE, 0, PENDING));
+        transport.dispatch(frame);
     }
 
     /** 仅供授权运维流程调用，保留 ID 和原版本，客户端可对部分交接成功的旧事件去重。 */
+    @Transactional(rollbackFor = Exception.class)
     public boolean replay(String eventId) {
-        int count = eventMapper.replay(new Replay(eventId, PENDING, DEAD_STATE));
-        if (count > 0) wake();
+        int count = eventMapper.replay(new Replay(eventId, waitingState(), DEAD_STATE));
+        if (count > 0) submit(List.of(eventId));
         return count > 0;
     }
 

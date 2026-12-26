@@ -22,11 +22,21 @@
         </foreach>
     </insert>
 
-    <select id="nextDue" resultMap="delivery" useCache="false" flushCache="true">
-        SELECT event_id, recipient_id, kind, post_id, version, attempts + 1 AS attempt
+    <select id="pendingIds" resultType="string" useCache="false">
+        SELECT event_id FROM im_social_outbox WHERE state=#{pending}
+        <if test="after != null">AND event_id &gt; #{after}</if>
+        ORDER BY event_id LIMIT #{size}
+    </select>
+
+    <select id="lockedState" resultType="string" useCache="false" flushCache="true">
+        SELECT state FROM im_social_outbox WHERE event_id=#{id} FOR UPDATE
+    </select>
+
+    <select id="lockEvent" resultMap="delivery" useCache="false" flushCache="true">
+        SELECT event_id, recipient_id, kind, post_id, version,
+        CASE WHEN next_retry_at &gt; UTC_TIMESTAMP(3) THEN 0 ELSE attempts + 1 END AS attempt
         FROM im_social_outbox
-        WHERE state=#{pending} AND next_retry_at &lt;= UTC_TIMESTAMP(3)
-        ORDER BY next_retry_at, event_id LIMIT 1 FOR UPDATE SKIP LOCKED
+        WHERE event_id=#{id} AND state=#{pending} FOR UPDATE
     </select>
 
     <insert id="bumpCursor">
@@ -46,7 +56,7 @@
     </update>
 
     <update id="defer">
-        UPDATE im_social_outbox SET state=#{state}, next_retry_at=UTC_TIMESTAMP(3)+INTERVAL #{delay} SECOND
+        UPDATE im_social_outbox SET state=#{state}, next_retry_at=UTC_TIMESTAMP(3)
         WHERE event_id=#{event.id} AND attempts=#{event.attempt} AND state=#{pending}
     </update>
 
