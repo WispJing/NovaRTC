@@ -23,7 +23,8 @@ public interface ImGroupChatMapper extends BaseMapper<ImGroupChat> {
     @Select("SELECT id FROM im_group_chat WHERE id=#{groupId} AND chat_id=#{chatId} AND is_deleted=0 FOR UPDATE")
     String lockGroupChat(@Param("groupId") String groupId, @Param("chatId") String chatId);
 
-    record GroupDetail(String groupId, String chatId, String groupName, String announcement, boolean muteAll) {}
+    record GroupDetail(String groupId, String chatId, String groupName, String announcement, boolean muteAll) {
+    }
 
     @Select("""
             SELECT id AS groupId, chat_id AS chatId, group_name AS groupName, announcement, mute_all AS muteAll
@@ -31,9 +32,12 @@ public interface ImGroupChatMapper extends BaseMapper<ImGroupChat> {
             """)
     GroupDetail selectDetail(@Param("groupId") String groupId);
 
-    record GroupSnapshot(String chatId, String name, String groupNum, boolean muteAll, boolean deleted) {}
+    record GroupSnapshot(String chatId, String name, String groupNum, boolean muteAll, boolean deleted) {
+    }
 
-    /** 解散后仍需原会话 ID 向成员推送移除事件。 */
+    /**
+     * 解散后仍需原会话 ID 向成员推送移除事件。
+     */
     @Select("""
             SELECT chat_id AS chatId, group_name AS name, group_num AS groupNum, mute_all AS muteAll, is_deleted AS deleted
             FROM im_group_chat WHERE id=#{groupId}

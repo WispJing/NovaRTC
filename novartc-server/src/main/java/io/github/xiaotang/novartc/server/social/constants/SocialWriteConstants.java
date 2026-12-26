@@ -2,9 +2,12 @@ package io.github.xiaotang.novartc.server.social.constants;
 
 import java.util.regex.Pattern;
 
-/** 朋友圈写入使用的幂等约定及提示。 */
+/**
+ * 朋友圈写入使用的幂等约定及提示。
+ */
 public final class SocialWriteConstants {
-    private SocialWriteConstants() {}
+    private SocialWriteConstants() {
+    }
 
     public static final int MAX_POST_LENGTH = 1000;
     public static final int MAX_COMMENT_LENGTH = 300;

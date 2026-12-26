@@ -2,15 +2,7 @@ package io.github.xiaotang.novartc.server.util;
 
 import io.github.xiaotang.novartc.common.exception.ApplicationException;
 import io.github.xiaotang.novartc.common.result.ResultCode;
-import io.minio.BucketExistsArgs;
-import io.minio.GetObjectArgs;
-import io.minio.MakeBucketArgs;
-import io.minio.MinioClient;
-import io.minio.PutObjectArgs;
-import io.minio.RemoveObjectArgs;
-import io.minio.SetBucketPolicyArgs;
-import io.minio.StatObjectArgs;
-import io.minio.StatObjectResponse;
+import io.minio.*;
 import io.minio.errors.ErrorResponseException;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;

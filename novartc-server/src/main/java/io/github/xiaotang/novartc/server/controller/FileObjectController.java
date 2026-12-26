@@ -38,7 +38,9 @@ import java.nio.charset.StandardCharsets;
 public class FileObjectController {
     private static final Logger logger = LoggerFactory.getLogger(FileObjectController.class);
 
-    /** 代理路径中切分桶名与对象 key 的分隔符 */
+    /**
+     * 代理路径中切分桶名与对象 key 的分隔符
+     */
     private final String objectPath = "/object/";
 
     private final MinioProperties minioProperties;

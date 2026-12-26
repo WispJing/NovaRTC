@@ -10,16 +10,13 @@ import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Flow;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import java.util.concurrent.*;
 
 import static io.github.xiaotang.novartc.server.hermes.llm.ProviderException.Category;
 
-/** 有界响应、总 deadline、禁止重定向和自动重试的供应商 HTTP 传输。 */
+/**
+ * 有界响应、总 deadline、禁止重定向和自动重试的供应商 HTTP 传输。
+ */
 public final class ProviderHttp {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private final JsonOutput jsonOutput = new JsonOutput();

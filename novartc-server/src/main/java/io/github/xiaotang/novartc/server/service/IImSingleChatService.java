@@ -1,7 +1,7 @@
 package io.github.xiaotang.novartc.server.service;
 
-import io.github.xiaotang.novartc.server.entity.mysql.ImSingleChat;
 import com.baomidou.mybatisplus.extension.service.IService;
+import io.github.xiaotang.novartc.server.entity.mysql.ImSingleChat;
 
 import java.util.List;
 

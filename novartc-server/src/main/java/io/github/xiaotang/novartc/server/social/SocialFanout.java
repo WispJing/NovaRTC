@@ -10,7 +10,9 @@ import java.util.List;
 
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
 
-/** 事件不包含正文。删除和收窄在原受众上失效，互动只刷新共同好友可见的视图。 */
+/**
+ * 事件不包含正文。删除和收窄在原受众上失效，互动只刷新共同好友可见的视图。
+ */
 @Service
 @RequiredArgsConstructor
 @Transactional(propagation = Propagation.MANDATORY)
@@ -18,8 +20,11 @@ public class SocialFanout {
     private final SocialNoticeMapper noticeMapper;
     private final SocialEvents events;
 
-    public record Audience(String author, String visibility) {}
-    public record Recipients(String author, String actor, String parent, boolean excludeMuted) {}
+    public record Audience(String author, String visibility) {
+    }
+
+    public record Recipients(String author, String actor, String parent, boolean excludeMuted) {
+    }
 
     public void refresh(String postId, String kind) {
         dispatch(postId, kind, null, null);

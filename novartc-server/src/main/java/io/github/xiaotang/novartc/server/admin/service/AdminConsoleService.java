@@ -8,12 +8,10 @@ import io.github.xiaotang.novartc.common.exception.ApplicationException;
 import io.github.xiaotang.novartc.common.exception.BusinessException;
 import io.github.xiaotang.novartc.common.result.ResultCode;
 import io.github.xiaotang.novartc.common.util.StringUtil;
-import io.github.xiaotang.novartc.server.admin.vo.*;
-import io.github.xiaotang.novartc.server.dto.ChatHistoryPageVO;
-import io.github.xiaotang.novartc.server.dto.ChatHistoryVO;
-import io.github.xiaotang.novartc.server.dto.ChatInfoVO;
-import io.github.xiaotang.novartc.server.dto.ContactVO;
-import io.github.xiaotang.novartc.server.dto.FriendRequestVO;
+import io.github.xiaotang.novartc.server.admin.vo.AdminSessionVO;
+import io.github.xiaotang.novartc.server.admin.vo.AdminUserMenuVO;
+import io.github.xiaotang.novartc.server.admin.vo.AdminUserVO;
+import io.github.xiaotang.novartc.server.dto.*;
 import io.github.xiaotang.novartc.server.entity.mongodb.IMMessage;
 import io.github.xiaotang.novartc.server.entity.mysql.*;
 import io.github.xiaotang.novartc.server.netty.UserChannelManager;
@@ -213,9 +211,9 @@ public class AdminConsoleService {
         List<ImFriendRequest> requests = adminPermissionService.isSuperAdmin(currentUserId)
                 ? imFriendRequestService.list(new LambdaQueryWrapper<ImFriendRequest>().eq(ImFriendRequest::getIsDeleted, false).orderByDesc(ImFriendRequest::getUpdatedAt))
                 : imFriendRequestService.list(new LambdaQueryWrapper<ImFriendRequest>()
-                    .eq(ImFriendRequest::getIsDeleted, false)
-                    .and(w -> w.eq(ImFriendRequest::getRequesterId, currentUserId).or().eq(ImFriendRequest::getReceiverId, currentUserId))
-                    .orderByDesc(ImFriendRequest::getUpdatedAt));
+                .eq(ImFriendRequest::getIsDeleted, false)
+                .and(w -> w.eq(ImFriendRequest::getRequesterId, currentUserId).or().eq(ImFriendRequest::getReceiverId, currentUserId))
+                .orderByDesc(ImFriendRequest::getUpdatedAt));
         return requests.stream().map(this::toFriendRequestVO).toList();
     }
 

@@ -24,7 +24,9 @@ import static io.github.xiaotang.novartc.server.social.constants.SocialMediaCons
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
 import static io.github.xiaotang.novartc.server.social.constants.SocialWriteConstants.*;
 
-/** 变更在同一数据库事务内落库。锁顺序：作者幂等锁（创建时）、原帖、评论或媒体。 */
+/**
+ * 变更在同一数据库事务内落库。锁顺序：作者幂等锁（创建时）、原帖、评论或媒体。
+ */
 @Service
 @RequiredArgsConstructor
 @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -38,13 +40,26 @@ public class SocialWriter {
     private final SocialFanout fanout;
     private final SocialEvents events;
 
-    public record Publish(String clientRequestId, String body, List<String> mediaIds, String visibility) {}
-    public record Comment(String clientRequestId, String postId, String rootId, String body) {}
-    public record Published(String postId, String status, Long publishedAt) {}
-    public record Commented(String commentId, String status) {}
-    public record Post(String author, String visibility, String status, int version) {}
-    public record Prior(String id, String hash, String status, LocalDateTime publishedAt) {}
-    public record Authors(String writer, String parent) {}
+    public record Publish(String clientRequestId, String body, List<String> mediaIds, String visibility) {
+    }
+
+    public record Comment(String clientRequestId, String postId, String rootId, String body) {
+    }
+
+    public record Published(String postId, String status, Long publishedAt) {
+    }
+
+    public record Commented(String commentId, String status) {
+    }
+
+    public record Post(String author, String visibility, String status, int version) {
+    }
+
+    public record Prior(String id, String hash, String status, LocalDateTime publishedAt) {
+    }
+
+    public record Authors(String writer, String parent) {
+    }
 
     private static Long millis(LocalDateTime utc) {
         return utc == null ? null : utc.toInstant(ZoneOffset.UTC).toEpochMilli();
@@ -70,7 +85,8 @@ public class SocialWriter {
         if (writeMapper.lockAuthor(author) == null) throw unavailable();
         RequestKey request = new RequestKey(author, key);
         Prior previous = comment ? writeMapper.priorComment(request) : writeMapper.priorPost(request);
-        if (previous != null && !hash.equals(previous.hash)) throw new ApplicationException(HttpStatus.CONFLICT.value(), REQUEST_CONFLICT);
+        if (previous != null && !hash.equals(previous.hash))
+            throw new ApplicationException(HttpStatus.CONFLICT.value(), REQUEST_CONFLICT);
         return previous;
     }
 
@@ -80,7 +96,8 @@ public class SocialWriter {
         String visibility = input.visibility == null ? FRIENDS : input.visibility;
         if (!FRIENDS.equals(visibility) && !SELF.equals(visibility)) throw new ApplicationException(BAD_VISIBILITY);
         List<String> ids = input.mediaIds == null ? List.of() : input.mediaIds;
-        if (ids.size() > MAX_POST_IMAGES || (ids.isEmpty() && body.isBlank())) throw new ApplicationException(BAD_CONTENT);
+        if (ids.size() > MAX_POST_IMAGES || (ids.isEmpty() && body.isBlank()))
+            throw new ApplicationException(BAD_CONTENT);
         String hash = digest(DIGEST_FORMAT.formatted(visibility, ids.stream().map(SocialPage::id).toList(), body));
         Prior previous = prior(viewer, input.clientRequestId, false, hash);
         if (previous != null) return new Published(previous.id, previous.status, millis(previous.publishedAt));
@@ -129,7 +146,8 @@ public class SocialWriter {
     public void narrow(String viewer, String id, String visibility, Integer version) {
         Post post = lock(id);
         if (!viewer.equals(post.author) || !PUBLISHED.equals(post.status)) throw unavailable();
-        if (!Objects.equals(version, post.version)) throw new ApplicationException(HttpStatus.CONFLICT.value(), VERSION_CONFLICT);
+        if (!Objects.equals(version, post.version))
+            throw new ApplicationException(HttpStatus.CONFLICT.value(), VERSION_CONFLICT);
         if (!SELF.equals(visibility) || !FRIENDS.equals(post.visibility)) throw new ApplicationException(NARROW_ONLY);
         fanout.refresh(id, INVALIDATE);
         writeMapper.narrow(id);
@@ -191,11 +209,13 @@ public class SocialWriter {
     }
 
     public void preference(String viewer, String target, String kind, Boolean enabled) {
-        if (target == null || target.isBlank() || viewer.equalsIgnoreCase(target) || enabled == null) throw unavailable();
+        if (target == null || target.isBlank() || viewer.equalsIgnoreCase(target) || enabled == null)
+            throw unavailable();
         if (!MUTE.equals(kind) && !BLOCK.equals(kind)) throw new ApplicationException(BAD_PREFERENCE);
         boolean block = BLOCK.equals(kind);
         if (enabled) {
-            if (!policy.canSeeProfile(viewer, target) || !target.equals(writeMapper.targetUser(target))) throw unavailable();
+            if (!policy.canSeeProfile(viewer, target) || !target.equals(writeMapper.targetUser(target)))
+                throw unavailable();
             writeMapper.enablePreference(new NewPreference(StringUtil.uuid32(), viewer, target, block));
         } else if (writeMapper.disablePreference(new Preference(viewer, target, block)) == 0) return;
         events.send(viewer, INVALIDATE, null);

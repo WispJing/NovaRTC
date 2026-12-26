@@ -23,7 +23,9 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.*;
 
-/** 群管理写操作统一锁定群行，避免权限检查与成员变更并发交错。 */
+/**
+ * 群管理写操作统一锁定群行，避免权限检查与成员变更并发交错。
+ */
 @Slf4j
 @Service
 public class GroupManagementService {
@@ -51,7 +53,9 @@ public class GroupManagementService {
         this.presence = presence;
     }
 
-    /** 与群管理写操作共用行锁，在持久化完成后释放；网络分发在事务外进行。 */
+    /**
+     * 与群管理写操作共用行锁，在持久化完成后释放；网络分发在事务外进行。
+     */
     @Transactional(rollbackFor = Exception.class)
     public MessagePersistenceService.PersistResult persistGroupMessage(io.github.xiaotang.novartc.server.proto.ChatMessage.MsgBody message, String user) {
         require(message.hasGroupChatInfo(), "群聊信息无效");
@@ -70,7 +74,8 @@ public class GroupManagementService {
         String group = id(), chat = id();
         insertGroup(group, chat, r.getGroupName().trim());
         members.insertMember(id(), group, actor, "OWNER");
-        Set<String> affected = new LinkedHashSet<>(); affected.add(actor);
+        Set<String> affected = new LinkedHashSet<>();
+        affected.add(actor);
         inviteUsers(group, actor, r.getUserIds(), affected);
         refresh(group, affected);
         publishGroup(group, Set.of(), "create");
@@ -110,19 +115,30 @@ public class GroupManagementService {
         String ownRole = role(group, actor);
         Set<String> affected = new LinkedHashSet<>();
         switch (operation) {
-            case "invite" -> { manager(ownRole); inviteUsers(group, actor, r.getUserIds(), affected); }
+            case "invite" -> {
+                manager(ownRole);
+                inviteUsers(group, actor, r.getUserIds(), affected);
+            }
             case "remove" -> {
-                manager(ownRole); String targetRole = role(group, r.getUserId());
+                manager(ownRole);
+                String targetRole = role(group, r.getUserId());
                 require(!actor.equals(r.getUserId()) && ("OWNER".equals(ownRole) ? !"OWNER".equals(targetRole) : "MEMBER".equals(targetRole)), "无权移除该成员");
-                members.removeMember(group, r.getUserId()); affected.add(r.getUserId());
+                members.removeMember(group, r.getUserId());
+                affected.add(r.getUserId());
             }
             case "announcement" -> {
-                manager(ownRole); require(r.getAnnouncement() == null || r.getAnnouncement().length() <= 5000, "公告过长");
+                manager(ownRole);
+                require(r.getAnnouncement() == null || r.getAnnouncement().length() <= 5000, "公告过长");
                 groups.updateAnnouncement(group, r.getAnnouncement());
             }
-            case "mute-all" -> { manager(ownRole); require(r.getMuteAll() != null, "禁言状态不能为空"); groups.updateMuteAll(group, r.getMuteAll()); }
+            case "mute-all" -> {
+                manager(ownRole);
+                require(r.getMuteAll() != null, "禁言状态不能为空");
+                groups.updateMuteAll(group, r.getMuteAll());
+            }
             case "mute" -> {
-                manager(ownRole); String targetRole = role(group, r.getUserId());
+                manager(ownRole);
+                String targetRole = role(group, r.getUserId());
                 require(!actor.equals(r.getUserId()) && ("OWNER".equals(ownRole) ? !"OWNER".equals(targetRole) : "MEMBER".equals(targetRole)), "无权禁言该成员");
                 LocalDateTime until = null;
                 if (r.getMuteUntil() != null) {
@@ -130,22 +146,30 @@ public class GroupManagementService {
                         Instant instant = Instant.parse(r.getMuteUntil());
                         require(instant.isAfter(Instant.now()), "禁言时间必须晚于当前时间");
                         until = LocalDateTime.ofInstant(instant, ZoneOffset.UTC).withNano(0);
+                    } catch (java.time.DateTimeException e) {
+                        throw new ApplicationException("禁言时间须为 UTC 时间");
                     }
-                    catch (java.time.DateTimeException e) { throw new ApplicationException("禁言时间须为 UTC 时间"); }
                 }
                 members.updateMuteUntil(group, r.getUserId(), until);
             }
             case "role" -> {
-                owner(ownRole); require("ADMIN".equals(r.getRole()) || "MEMBER".equals(r.getRole()), "角色无效");
+                owner(ownRole);
+                require("ADMIN".equals(r.getRole()) || "MEMBER".equals(r.getRole()), "角色无效");
                 require(!"OWNER".equals(role(group, r.getUserId())), "不能修改群主角色");
                 members.updateRole(group, r.getUserId(), r.getRole());
             }
             case "transfer" -> {
-                owner(ownRole); require(!actor.equals(r.getUserId()), "不能转让给自己"); role(group, r.getUserId());
+                owner(ownRole);
+                require(!actor.equals(r.getUserId()), "不能转让给自己");
+                role(group, r.getUserId());
                 members.updateRole(group, actor, "MEMBER");
                 members.promoteOwner(group, r.getUserId());
             }
-            case "leave" -> { require(!"OWNER".equals(ownRole), "群主须先转让或解散群聊"); members.removeMember(group, actor); affected.add(actor); }
+            case "leave" -> {
+                require(!"OWNER".equals(ownRole), "群主须先转让或解散群聊");
+                members.removeMember(group, actor);
+                affected.add(actor);
+            }
             case "dissolve" -> {
                 owner(ownRole);
                 affected.addAll(members.<String>selectObjs(Wrappers.<ImGroupMember>lambdaQuery()
@@ -160,7 +184,9 @@ public class GroupManagementService {
         publishGroup(group, "invite".equals(operation) ? Set.of() : affected, operation);
     }
 
-    /** 在群行锁内批量读取变更后的快照，提交后才分发；离群者仅接收移除标记。 */
+    /**
+     * 在群行锁内批量读取变更后的快照，提交后才分发；离群者仅接收移除标记。
+     */
     private void publishGroup(String group, Set<String> removed, String operation) {
         var info = groups.selectSnapshotIncludingDeleted(group);
         List<MemberSnapshot> snapshots = info.deleted() ? List.of() : members.selectMemberSnapshots(group);
@@ -193,7 +219,9 @@ public class GroupManagementService {
         });
     }
 
-    /** 实时校验数据库，独立于风控禁言和异步关系缓存。 */
+    /**
+     * 实时校验数据库，独立于风控禁言和异步关系缓存。
+     */
     public String validateSend(String user, String group, String chat) {
         var permission = members.selectSendPermission(group, chat, user);
         if (permission == null) return "无权访问该群聊";
@@ -227,7 +255,12 @@ public class GroupManagementService {
         require(role != null, "不是群成员");
         return role;
     }
-    private void refresh(String group, Set<String> users) { caches.rebuildUserRelationsCachesAfterCommit(users); caches.rebuildGroupMembersCachesAfterCommit(List.of(group)); }
+
+    private void refresh(String group, Set<String> users) {
+        caches.rebuildUserRelationsCachesAfterCommit(users);
+        caches.rebuildGroupMembersCachesAfterCommit(List.of(group));
+    }
+
     private void insertGroup(String group, String chat, String name) {
         for (int attempt = 0; attempt < 20; attempt++) {
             try {
@@ -253,8 +286,19 @@ public class GroupManagementService {
         return number.toString();
     }
 
-    private static void owner(String role) { require("OWNER".equals(role), "仅群主可操作"); }
-    private static void manager(String role) { require("OWNER".equals(role) || "ADMIN".equals(role), "仅群主或管理员可操作"); }
-    private static void require(boolean ok, String error) { if (!ok) throw new ApplicationException(error); }
-    private static String id() { return UUID.randomUUID().toString().replace("-", ""); }
+    private static void owner(String role) {
+        require("OWNER".equals(role), "仅群主可操作");
+    }
+
+    private static void manager(String role) {
+        require("OWNER".equals(role) || "ADMIN".equals(role), "仅群主或管理员可操作");
+    }
+
+    private static void require(boolean ok, String error) {
+        if (!ok) throw new ApplicationException(error);
+    }
+
+    private static String id() {
+        return UUID.randomUUID().toString().replace("-", "");
+    }
 }

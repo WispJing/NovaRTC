@@ -13,12 +13,7 @@ import io.github.xiaotang.novartc.server.entity.mysql.ImFriend;
 import io.github.xiaotang.novartc.server.entity.mysql.ImFriendRequest;
 import io.github.xiaotang.novartc.server.entity.mysql.ImUser;
 import io.github.xiaotang.novartc.server.mapper.ImFriendRequestMapper;
-import io.github.xiaotang.novartc.server.service.FriendRequestNotificationService;
-import io.github.xiaotang.novartc.server.service.IImFriendRequestService;
-import io.github.xiaotang.novartc.server.service.IImFriendService;
-import io.github.xiaotang.novartc.server.service.IImSingleChatService;
-import io.github.xiaotang.novartc.server.service.IImUserService;
-import io.github.xiaotang.novartc.server.service.UserRelationCacheService;
+import io.github.xiaotang.novartc.server.service.*;
 import io.github.xiaotang.novartc.server.util.MinioUrlResolver;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -50,11 +45,11 @@ public class ImFriendRequestServiceImpl extends ServiceImpl<ImFriendRequestMappe
             return List.of();
         }
         return list(new LambdaQueryWrapper<ImFriendRequest>()
-                        .eq(ImFriendRequest::getIsDeleted, false)
-                        .and(wrapper -> wrapper.eq(ImFriendRequest::getRequesterId, currentUserId)
-                                .or()
-                                .eq(ImFriendRequest::getReceiverId, currentUserId))
-                        .orderByDesc(ImFriendRequest::getUpdatedAt))
+                .eq(ImFriendRequest::getIsDeleted, false)
+                .and(wrapper -> wrapper.eq(ImFriendRequest::getRequesterId, currentUserId)
+                        .or()
+                        .eq(ImFriendRequest::getReceiverId, currentUserId))
+                .orderByDesc(ImFriendRequest::getUpdatedAt))
                 .stream()
                 .map(this::toVO)
                 .toList();

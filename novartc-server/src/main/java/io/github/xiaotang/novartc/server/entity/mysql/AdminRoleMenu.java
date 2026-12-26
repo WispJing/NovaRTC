@@ -2,7 +2,6 @@ package io.github.xiaotang.novartc.server.entity.mysql;
 
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
-import io.github.xiaotang.novartc.server.entity.mysql.BaseEntity;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;

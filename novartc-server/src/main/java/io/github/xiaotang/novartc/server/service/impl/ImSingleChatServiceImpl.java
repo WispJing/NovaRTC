@@ -91,8 +91,8 @@ public class ImSingleChatServiceImpl extends ServiceImpl<ImSingleChatMapper, ImS
 
     private String[] normalizeUserPair(String left, String right) {
         return left.compareTo(right) <= 0
-                ? new String[] { left, right }
-                : new String[] { right, left };
+                ? new String[]{left, right}
+                : new String[]{right, left};
     }
 
     private ApplicationException ex(ExceptionEnum exceptionEnum) {

@@ -1,9 +1,9 @@
 package io.github.xiaotang.novartc.server.service.impl;
 
+import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import io.github.xiaotang.novartc.server.entity.mysql.AdminRoleMenu;
 import io.github.xiaotang.novartc.server.mapper.AdminRoleMenuMapper;
 import io.github.xiaotang.novartc.server.service.IAdminRoleMenuService;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.stereotype.Service;
 
 /**

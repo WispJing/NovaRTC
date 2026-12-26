@@ -9,7 +9,9 @@ import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Repository;
 
-/** 当前账号的会话免打扰和置顶偏好。 */
+/**
+ * 当前账号的会话免打扰和置顶偏好。
+ */
 @Repository
 @RequiredArgsConstructor
 public class ChatNotificationPreferencesRepository {

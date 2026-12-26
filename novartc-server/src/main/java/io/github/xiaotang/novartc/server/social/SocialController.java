@@ -14,7 +14,9 @@ import static io.github.xiaotang.novartc.server.social.SocialPage.*;
 import static io.github.xiaotang.novartc.server.social.constants.SocialTimelineConstants.*;
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.API_ROOT;
 
-/** 动态用户接口；所有身份均取自 IM 登录会话，业务 ID 以字符串传输。 */
+/**
+ * 动态用户接口；所有身份均取自 IM 登录会话，业务 ID 以字符串传输。
+ */
 @RestController
 @RequiredArgsConstructor
 @RequestMapping(API_ROOT)
@@ -23,15 +25,32 @@ public class SocialController {
     private final SocialWriter writer;
     private final SocialNotices notices;
 
-    public record Feed(String scene, String profileUserId, String cursor, Integer limit) {}
-    public record Post(String postId) {}
-    public record Visibility(String postId, String visibility, Integer version) {}
-    public record Like(String postId, Boolean liked) {}
-    public record Interaction(String postId, String rootId, String cursor, Integer limit) {}
-    public record Remove(String commentId) {}
-    public record Preference(String targetUserId, String kind, Boolean enabled) {}
-    public record Cursor(String cursor, Integer limit) {}
-    public record Mark(List<String> noticeIds) {}
+    public record Feed(String scene, String profileUserId, String cursor, Integer limit) {
+    }
+
+    public record Post(String postId) {
+    }
+
+    public record Visibility(String postId, String visibility, Integer version) {
+    }
+
+    public record Like(String postId, Boolean liked) {
+    }
+
+    public record Interaction(String postId, String rootId, String cursor, Integer limit) {
+    }
+
+    public record Remove(String commentId) {
+    }
+
+    public record Preference(String targetUserId, String kind, Boolean enabled) {
+    }
+
+    public record Cursor(String cursor, Integer limit) {
+    }
+
+    public record Mark(List<String> noticeIds) {
+    }
 
     private String viewer() {
         return UserContextHolder.getUserId();

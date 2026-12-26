@@ -5,7 +5,9 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-/** 只接受唯一完整 JSON 对象/数组或单个 JSON 围栏，拒绝前后说明、重复键与多值。 */
+/**
+ * 只接受唯一完整 JSON 对象/数组或单个 JSON 围栏，拒绝前后说明、重复键与多值。
+ */
 public final class JsonOutput {
     private final int maxChars = 1_000_000;
     private static final ObjectMapper MAPPER = new ObjectMapper()

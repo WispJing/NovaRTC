@@ -1,9 +1,9 @@
 package io.github.xiaotang.novartc.server.service.impl;
 
+import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import io.github.xiaotang.novartc.server.entity.mysql.AdminOperateLog;
 import io.github.xiaotang.novartc.server.mapper.AdminOperateLogMapper;
 import io.github.xiaotang.novartc.server.service.IAdminOperateLogService;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.stereotype.Service;
 
 /**

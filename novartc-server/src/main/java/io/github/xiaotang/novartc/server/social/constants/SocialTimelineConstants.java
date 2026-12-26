@@ -1,8 +1,11 @@
 package io.github.xiaotang.novartc.server.social.constants;
 
-/** 动态时间线接口、可见性查询、分页与访问控制。 */
+/**
+ * 动态时间线接口、可见性查询、分页与访问控制。
+ */
 public final class SocialTimelineConstants {
-    private SocialTimelineConstants() {}
+    private SocialTimelineConstants() {
+    }
 
     public static final String ROOT_PATTERN = SocialValues.API_ROOT + "/**";
     public static final String COUNT = "count";

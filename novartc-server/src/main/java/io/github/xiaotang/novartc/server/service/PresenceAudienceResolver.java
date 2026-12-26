@@ -17,7 +17,8 @@ import java.util.Set;
 public class PresenceAudienceResolver {
     private final UserRelationCacheService userRelationCacheService;
 
-    public record Audience(Set<String> userIds, Map<String, Set<String>> groupMembers) {}
+    public record Audience(Set<String> userIds, Map<String, Set<String>> groupMembers) {
+    }
 
     /**
      * 复用同一份群成员快照，个人状态不通知本人，群在线人数包含本人。

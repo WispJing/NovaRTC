@@ -27,7 +27,9 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
-/** 默认关闭的异步集成入口。消息入口只提交内存任务，绝不在 IM 线程调用外部服务。 */
+/**
+ * 默认关闭的异步集成入口。消息入口只提交内存任务，绝不在 IM 线程调用外部服务。
+ */
 @Service
 public class HermesService {
     private static final Logger log = LoggerFactory.getLogger(HermesService.class);
@@ -89,7 +91,8 @@ public class HermesService {
     }
 
     public void onPersisted(ChatMessage.MsgBody message) {
-        if (!properties.isEnabled() || !message.getIsGroup() || message.getMessageType() != ChatMessage.MessageType.TEXT) return;
+        if (!properties.isEnabled() || !message.getIsGroup() || message.getMessageType() != ChatMessage.MessageType.TEXT)
+            return;
         submit(executor, () -> receive(message.getMessageId()), "intake");
     }
 
@@ -135,7 +138,9 @@ public class HermesService {
                 executor.execute(() -> run(chatId, token));
             } catch (RuntimeException failure) {
                 if (owner != null) {
-                    try { state.release(chatId, owner); } catch (RuntimeException ignored) { /* 租期兜底 */ }
+                    try {
+                        state.release(chatId, owner);
+                    } catch (RuntimeException ignored) { /* 租期兜底 */ }
                 }
                 fail("schedule");
             }
@@ -240,11 +245,17 @@ public class HermesService {
             fail("pipeline");
         } finally {
             metrics.timer("hermes.pipeline.duration").record(System.nanoTime() - started, TimeUnit.NANOSECONDS);
-            try { state.release(chatId, owner); } catch (RuntimeException ignored) { fail("release"); }
+            try {
+                state.release(chatId, owner);
+            } catch (RuntimeException ignored) {
+                fail("release");
+            }
         }
     }
 
-    /** 被动唤醒的廉价前置门槛；返回拒绝原因，null 表示放行。判定顺序与短路行为与原表达式一致。 */
+    /**
+     * 被动唤醒的廉价前置门槛；返回拒绝原因，null 表示放行。判定顺序与短路行为与原表达式一致。
+     */
     private String passiveBlockReason(HermesProperties.GroupPolicy policy, String chatId, IMMessage target) {
         if (!policy.isPassiveEnabled()) return "passive_disabled";
         if (policy.getWakeMode() == HermesProperties.WakeMode.MENTION) return "wake_mode_mention";
@@ -255,7 +266,9 @@ public class HermesService {
         return ThreadLocalRandom.current().nextDouble() >= policy.getPassiveProbability() ? "sampled_out" : null;
     }
 
-    /** 沉默也必须可观测：区分“没抽中”“没权限”“消息太短”和“模型自己不想说”。 */
+    /**
+     * 沉默也必须可观测：区分“没抽中”“没权限”“消息太短”和“模型自己不想说”。
+     */
     private void silent(String chatId, String reason) {
         metrics.counter("hermes.silence", "reason", reason).increment();
         log.debug("Hermes 沉默 chatId={} reason={}", chatId, reason);
@@ -263,17 +276,19 @@ public class HermesService {
 
     private boolean sendable(String chatId, String owner, String generation, String targetId,
                              List<String> sourceIds, List<String> memorySourceIds, long deadline) {
-        if (System.currentTimeMillis() >= deadline || !chat.valid(chat.find(targetId)) || !chat.canSpeak(chatId)) return false;
+        if (System.currentTimeMillis() >= deadline || !chat.valid(chat.find(targetId)) || !chat.canSpeak(chatId))
+            return false;
         // 每次调用重新读取：持久化前后的两次 fence 绝不共享授权或隐私结果。
         HermesAccessService.MembershipCheck membership = access.membershipCheck(chatId);
         java.util.Map<String, Boolean> optedOut = new java.util.HashMap<>();
         for (String sourceId : sourceIds.stream().distinct().toList()) {
             IMMessage source = chat.find(sourceId);
-            if (source == null || !chatId.equals(source.getChatId()) || Boolean.TRUE.equals(source.getRecalled())) return false;
+            if (source == null || !chatId.equals(source.getChatId()) || Boolean.TRUE.equals(source.getRecalled()))
+                return false;
             if (!properties.getBotId().equals(source.getSenderId())
                     && (!membership.member(source.getSenderId())
                     || (memorySourceIds.contains(sourceId) && optedOut.computeIfAbsent(source.getSenderId(),
-                            userId -> access.optedOut(chatId, userId))))) return false;
+                    userId -> access.optedOut(chatId, userId))))) return false;
         }
         return generation.equals(access.generation(chatId)) && state.owns(chatId, owner)
                 && System.currentTimeMillis() < deadline;
@@ -306,7 +321,9 @@ public class HermesService {
         }
     }
 
-    /** 已落库撤回立即由检索端排除来源；远端物理失效异步执行，不拖慢撤回接口。 */
+    /**
+     * 已落库撤回立即由检索端排除来源；远端物理失效异步执行，不拖慢撤回接口。
+     */
     public void onRecalled(String chatId, String messageId) {
         if (!properties.isEnabled() || !properties.getMemory().isEnabled()) return;
         submit(memoryExecutor, () -> {
@@ -314,12 +331,18 @@ public class HermesService {
                 if (access.groupId(chatId) == null) return;
                 memory.invalidateSource(conversation.scope(chatId), messageId,
                         System.currentTimeMillis() + properties.getMemory().getTimeoutSeconds() * 1000L);
-            } catch (RuntimeException failure) { fail("memory_invalidate"); }
+            } catch (RuntimeException failure) {
+                fail("memory_invalidate");
+            }
         }, "memory");
     }
 
     private void submit(ThreadPoolTaskExecutor pool, Runnable task, String stage) {
-        try { pool.execute(task); } catch (RuntimeException rejected) { fail(stage + "_rejected"); }
+        try {
+            pool.execute(task);
+        } catch (RuntimeException rejected) {
+            fail(stage + "_rejected");
+        }
     }
 
     private void fail(String stage) {

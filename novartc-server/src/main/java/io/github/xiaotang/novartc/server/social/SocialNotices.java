@@ -14,7 +14,9 @@ import java.util.List;
 import static io.github.xiaotang.novartc.server.social.constants.SocialNoticeConstants.*;
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
 
-/** 持久通知的未读和明细始终复用同一权限条件，撤销后不能从角标泄漏互动。 */
+/**
+ * 持久通知的未读和明细始终复用同一权限条件，撤销后不能从角标泄漏互动。
+ */
 @Service
 @RequiredArgsConstructor
 public class SocialNotices {
@@ -25,13 +27,19 @@ public class SocialNotices {
     private final SocialFanout fanout;
 
     public record Notice(String id, String kind, SocialReader.Person actor, String postId, String commentId,
-                         boolean read, long createdAt, String reason) {}
+                         boolean read, long createdAt, String reason) {
+    }
 
     public record NewNotice(String id, String recipient, String actor, String kind, String postId, String commentId,
-                            String eventKey, String reason) {}
-    public record CommentTargets(String owner, String writer, String postId, String parent) {}
+                            String eventKey, String reason) {
+    }
+
+    public record CommentTargets(String owner, String writer, String postId, String parent) {
+    }
+
     public record NoticeView(String id, String kind, String postId, String commentId, LocalDateTime readAt,
-                             LocalDateTime createdAt, String reason, String actorId, String username, String avatar) {}
+                             LocalDateTime createdAt, String reason, String actorId, String username, String avatar) {
+    }
 
     @Transactional
     public void add(String recipient, String actor, String kind, String postId, String commentId, String eventKey, String reason) {
@@ -41,7 +49,9 @@ public class SocialNotices {
         if (count != 0) events.send(recipient, NOTICE, null);
     }
 
-    /** 发布和审核放行共用同一入口，回复原帖作者时仅保留一条提醒。 */
+    /**
+     * 发布和审核放行共用同一入口，回复原帖作者时仅保留一条提醒。
+     */
     @Transactional
     public void comment(String id) {
         CommentTargets row = noticeMapper.commentTargets(id, PUBLISHED);

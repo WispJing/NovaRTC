@@ -9,7 +9,9 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 
-/** 共享聚合窗口；同群各实例使用同一个 windowId，持续热聊有最大等待边界。 */
+/**
+ * 共享聚合窗口；同群各实例使用同一个 windowId，持续热聊有最大等待边界。
+ */
 @Component
 @RequiredArgsConstructor
 public class HermesWindowStore {
@@ -61,13 +63,17 @@ public class HermesWindowStore {
                 direct ? "1" : "0", String.valueOf((runtime.getDeadlineSeconds() + runtime.getMaxWindowSeconds()) * 2000L), String.valueOf(chatSeq), generation, chatId);
     }
 
-    /** 跨实例发现到期窗口，限制每轮工作量；索引与窗口由 Lua 原子维护。 */
+    /**
+     * 跨实例发现到期窗口，限制每轮工作量；索引与窗口由 Lua 原子维护。
+     */
     public java.util.Set<String> dueChats(long offset) {
         java.util.Set<String> due = redis.opsForZSet().rangeByScore(indexKey(), 0, System.currentTimeMillis(), offset, 100);
         return due == null ? java.util.Set.of() : due;
     }
 
-    /** 调用前须获得该群执行锁；空字符串表示窗口还未到期。 */
+    /**
+     * 调用前须获得该群执行锁；空字符串表示窗口还未到期。
+     */
     public String take(String chatId) {
         return redis.execute(TAKE, List.of(key(chatId), indexKey()), String.valueOf(System.currentTimeMillis()), chatId);
     }

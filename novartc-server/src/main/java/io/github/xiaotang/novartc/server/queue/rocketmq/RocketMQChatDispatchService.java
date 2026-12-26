@@ -90,7 +90,7 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
      * 由各实例消费后按本地连接过滤。已本地直投且无其他路由时无需广播。
      *
      * @param userIds 需要查询远端路由的目标用户集合
-     * @param local 已在本实例投递的用户
+     * @param local   已在本实例投递的用户
      * @return 实例 ID（或 fallback 标签）到用户集合的映射
      */
     private Map<String, Set<String>> groupTargetsByInstance(Set<String> userIds, Set<String> local) {
@@ -130,7 +130,8 @@ public class RocketMQChatDispatchService implements ChatDispatchService {
             }
         } catch (RuntimeException e) {
             // 朋友圈事件由上游 MQ 消费者重试，Broker 未确认时不能吞掉异常。
-            if (ChatDeliveryGuard.isBody(message) || message.getMessageType() == ChatMessage.MessageType.SOCIAL_EVENT) throw e;
+            if (ChatDeliveryGuard.isBody(message) || message.getMessageType() == ChatMessage.MessageType.SOCIAL_EVENT)
+                throw e;
             logger.error("RocketMQ 通知投递失败: tag={}, messageId={}", tag, message.getMessageId(), e);
         }
     }

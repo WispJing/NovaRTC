@@ -1,8 +1,11 @@
 package io.github.xiaotang.novartc.server.entity.mongodb;
 
-/** 消息文档映射与查询共用的字段路径；分发任务内部字段见 {@link DispatchFields}。 */
+/**
+ * 消息文档映射与查询共用的字段路径；分发任务内部字段见 {@link DispatchFields}。
+ */
 public final class MessageFields {
-    private MessageFields() {}
+    private MessageFields() {
+    }
 
     public static final String COLLECTION = "message";
     public static final String MESSAGE_ID_INDEX = "idx_message_id";
@@ -32,7 +35,9 @@ public final class MessageFields {
     public static final String FORWARD_MESSAGE_ID = "forward_message_id";
     public static final String RECALLED = "recalled";
 
-    /** 单聊首次送达确认及其批次标识，区别于分发任务。 */
+    /**
+     * 单聊首次送达确认及其批次标识，区别于分发任务。
+     */
     public static final String DELIVERY = "delivery";
     public static final String DELIVERY_BATCH_ID = DELIVERY + ".batchId";
     public static final String DELIVERY_DEVICES = "delivery_devices";

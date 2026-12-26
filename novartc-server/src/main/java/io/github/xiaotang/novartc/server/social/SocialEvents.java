@@ -28,9 +28,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import static io.github.xiaotang.novartc.server.social.constants.SocialEventConstants.*;
-import static io.github.xiaotang.novartc.server.social.constants.SocialValues.INVALIDATE;
-import static io.github.xiaotang.novartc.server.social.constants.SocialValues.PENDING;
-import static io.github.xiaotang.novartc.server.social.constants.SocialValues.READ;
+import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
 
 /**
  * 同事务保存提示和预发送 MQ 消息，消费者凭事件 ID 交接。
@@ -46,9 +44,12 @@ public class SocialEvents {
     private final ScheduledExecutorService workers = Executors.newScheduledThreadPool(4,
             Thread.ofPlatform().daemon().name(WORKER_PREFIX, 0).factory());
 
-    public record Event(String id, String recipient, String kind, String postId, long version, int attempt) {}
+    public record Event(String id, String recipient, String kind, String postId, long version, int attempt) {
+    }
 
-    /** 同一事务内合并同用户、同类型、同目标的重复刷新，撤权提示不得携带原对象 ID。 */
+    /**
+     * 同一事务内合并同用户、同类型、同目标的重复刷新，撤权提示不得携带原对象 ID。
+     */
     @Transactional(rollbackFor = Exception.class)
     public void send(String recipientId, String kind, String postId) {
         if (recipientId == null || recipientId.isBlank() || kind == null || !EVENT_KINDS.contains(kind)) {
@@ -186,7 +187,9 @@ public class SocialEvents {
         transport.dispatch(frame);
     }
 
-    /** 仅供授权运维流程调用，保留 ID 和原版本，客户端可对部分交接成功的旧事件去重。 */
+    /**
+     * 仅供授权运维流程调用，保留 ID 和原版本，客户端可对部分交接成功的旧事件去重。
+     */
     @Transactional(rollbackFor = Exception.class)
     public boolean replay(String eventId) {
         int count = eventMapper.replay(new Replay(eventId, waitingState(), DEAD_STATE));

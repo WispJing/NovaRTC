@@ -15,7 +15,9 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
-/** 无会话 SYSTEM 控制帧，复用本机及跨节点定向路由，不写消息历史。 */
+/**
+ * 无会话 SYSTEM 控制帧，复用本机及跨节点定向路由，不写消息历史。
+ */
 @Service
 @Slf4j
 @RequiredArgsConstructor

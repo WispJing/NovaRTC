@@ -5,9 +5,12 @@ import java.util.regex.Pattern;
 
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
 
-/** 朋友圈发件箱的协议约定、状态与诊断信息。 */
+/**
+ * 朋友圈发件箱的协议约定、状态与诊断信息。
+ */
 public final class SocialEventConstants {
-    private SocialEventConstants() {}
+    private SocialEventConstants() {
+    }
 
     public static final Set<String> EVENT_KINDS = Set.of(FEED, NOTICE, REFRESH, INVALIDATE, READ);
     public static final String EVENT_ID_PREFIX = "social:";

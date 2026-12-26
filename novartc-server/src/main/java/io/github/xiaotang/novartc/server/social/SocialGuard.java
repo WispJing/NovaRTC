@@ -18,15 +18,20 @@ import java.util.Map;
 
 import static io.github.xiaotang.novartc.server.social.constants.SocialTimelineConstants.*;
 
-/** 登录拦截器之后运行，按账号、来源和交互对象限流；Redis 不可用时不放行写入。 */
+/**
+ * 登录拦截器之后运行，按账号、来源和交互对象限流；Redis 不可用时不放行写入。
+ */
 @Component
 @RequiredArgsConstructor
 public class SocialGuard implements HandlerInterceptor {
     private final SocialPolicy policy;
     private final StringRedisTemplate redis;
-    @Value(WRITE_LIMIT) private int writes;
-    @Value(UPLOAD_LIMIT) private int uploads;
-    @Value(REPORT_LIMIT) private int reports;
+    @Value(WRITE_LIMIT)
+    private int writes;
+    @Value(UPLOAD_LIMIT)
+    private int uploads;
+    @Value(REPORT_LIMIT)
+    private int reports;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
@@ -37,7 +42,8 @@ public class SocialGuard implements HandlerInterceptor {
         policy.requireAccess(viewer);
         String route = String.valueOf(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));
         boolean upload = route.endsWith(UPLOAD_SUFFIX);
-        if (!upload && !route.endsWith(CREATE_SUFFIX) && !route.endsWith(SET_SUFFIX) && !route.endsWith(APPEAL_SUFFIX)) return true;
+        if (!upload && !route.endsWith(CREATE_SUFFIX) && !route.endsWith(SET_SUFFIX) && !route.endsWith(APPEAL_SUFFIX))
+            return true;
         int limit = upload ? uploads : route.contains(REPORT_PATH) ? reports : writes;
         check(route + USER_KEY + viewer, limit);
         check(route + IP_KEY + request.getRemoteAddr(), limit * 20);

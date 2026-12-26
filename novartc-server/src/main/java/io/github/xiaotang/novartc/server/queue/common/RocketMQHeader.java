@@ -2,7 +2,9 @@ package io.github.xiaotang.novartc.server.queue.common;
 
 import lombok.Getter;
 
-/** RocketMQ 生产者和消费者共用的消息头名称及路由标签。 */
+/**
+ * RocketMQ 生产者和消费者共用的消息头名称及路由标签。
+ */
 @Getter
 public final class RocketMQHeader {
     private final String msgId = "msgId";

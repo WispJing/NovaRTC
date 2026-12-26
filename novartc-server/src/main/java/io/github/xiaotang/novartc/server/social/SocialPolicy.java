@@ -5,10 +5,12 @@ import io.github.xiaotang.novartc.server.mapper.SocialTimelineMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-import static io.github.xiaotang.novartc.server.social.constants.SocialTimelineConstants.*;
-import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
+import static io.github.xiaotang.novartc.server.social.constants.SocialTimelineConstants.ACCESS_DENIED;
+import static io.github.xiaotang.novartc.server.social.constants.SocialTimelineConstants.UNAVAILABLE;
 
-/** 登录与写入校验；单条鉴权与时间线共用 MyBatis 可见性条件。 */
+/**
+ * 登录与写入校验；单条鉴权与时间线共用 MyBatis 可见性条件。
+ */
 @Service
 @RequiredArgsConstructor
 public class SocialPolicy {

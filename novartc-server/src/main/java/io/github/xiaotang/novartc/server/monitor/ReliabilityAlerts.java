@@ -15,14 +15,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
-/** 只在巡检锁内调用。活动集合和待通知批次原子替换，失败保留原事件 ID。 */
+/**
+ * 只在巡检锁内调用。活动集合和待通知批次原子替换，失败保留原事件 ID。
+ */
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -52,9 +49,14 @@ public class ReliabilityAlerts {
     @Value("${im.reliability.sync-failure-rate:0.1}")
     private double syncFailureRate;
 
-    private record Change(String metric, String status, double value, double threshold, Long samples) {}
-    private record Event(String eventId, String at, List<Change> changes) {}
-    private record State(Set<String> active, List<Event> pending) {}
+    private record Change(String metric, String status, double value, double threshold, Long samples) {
+    }
+
+    private record Event(String eventId, String at, List<Change> changes) {
+    }
+
+    private record State(Set<String> active, List<Event> pending) {
+    }
 
     public void evaluate(Map<String, Double> values, Map<String, Long> samples, Instant now) {
         Map<String, Number> thresholds = Map.of("backlog", backlog, "oldestSeconds", oldestSeconds, "dead", dead,

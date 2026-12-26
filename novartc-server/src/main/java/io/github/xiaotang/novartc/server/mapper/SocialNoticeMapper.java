@@ -12,7 +12,9 @@ import java.util.List;
 
 import static io.github.xiaotang.novartc.server.social.constants.SocialNoticeConstants.*;
 
-/** 动态通知及事件接收人查询。 */
+/**
+ * 动态通知及事件接收人查询。
+ */
 public interface SocialNoticeMapper {
     Audience postAudience(@Param(POST_ID) String postId);
 

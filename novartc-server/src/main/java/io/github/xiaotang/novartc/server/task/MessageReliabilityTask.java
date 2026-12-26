@@ -24,7 +24,9 @@ import static io.github.xiaotang.novartc.server.entity.mongodb.DispatchFields.ST
 import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.COLLECTION;
 import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.SERVER_TIME;
 
-/** 只读巡检，不抢占、不重放任务。整个采集和告警状态迁移由同一把看门狗锁串行保护。 */
+/**
+ * 只读巡检，不抢占、不重放任务。整个采集和告警状态迁移由同一把看门狗锁串行保护。
+ */
 @Slf4j
 @Component
 @RequiredArgsConstructor

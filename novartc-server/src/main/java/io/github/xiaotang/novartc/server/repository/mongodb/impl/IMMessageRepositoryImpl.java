@@ -11,13 +11,9 @@ import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Repository;
 
-import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.function.Function;
+import java.util.*;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -136,7 +132,7 @@ public class IMMessageRepositoryImpl extends BaseMongoDaoIMpl<IMMessage> impleme
 
     @Override
     public Map<String, List<String>> findOtherUserMessageIdsByChatIds(List<String> chatIds,
-                                                                        String currentUserId) {
+                                                                      String currentUserId) {
         if (chatIds == null || chatIds.isEmpty()) {
             return Map.of();
         }

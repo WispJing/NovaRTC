@@ -13,7 +13,9 @@ import java.util.List;
 
 import static io.github.xiaotang.novartc.server.hermes.llm.ProviderException.Category;
 
-/** 非流式 OpenAI chat/completions 兼容端口；每档独立 endpoint/key/model，不自动重试。 */
+/**
+ * 非流式 OpenAI chat/completions 兼容端口；每档独立 endpoint/key/model，不自动重试。
+ */
 @Component
 public class OpenAiCompatibleLlmClient implements LlmClient {
     private static final ObjectMapper MAPPER = new ObjectMapper();

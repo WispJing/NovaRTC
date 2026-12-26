@@ -18,12 +18,17 @@ import static io.github.xiaotang.novartc.server.social.SocialPolicy.unavailable;
 import static io.github.xiaotang.novartc.server.social.constants.SocialMediaConstants.*;
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.REFRESH;
 
-/** 私有媒体的上传、绑定与授权。MinIO 传输不占用数据库事务或行锁。 */
+/**
+ * 私有媒体的上传、绑定与授权。MinIO 传输不占用数据库事务或行锁。
+ */
 @Service
 @RequiredArgsConstructor
 public class SocialMediaService {
-    public record Upload(String mediaId, int width, int height) {}
-    public record Cover(String mediaId) {}
+    public record Upload(String mediaId, int width, int height) {
+    }
+
+    public record Cover(String mediaId) {
+    }
 
     private final SocialMediaMapper mediaMapper;
     private final TransactionTemplate transactions;
@@ -32,7 +37,9 @@ public class SocialMediaService {
     private final SocialPolicy policy;
     private final SocialEvents events;
 
-    /** 先持久化对象键，进程中断、单边成功或数据库更新失败时由回收任务兜底。 */
+    /**
+     * 先持久化对象键，进程中断、单边成功或数据库更新失败时由回收任务兜底。
+     */
     public Upload upload(String userId, MultipartFile file) {
         policy.requireWriter(userId);
         var image = codec.normalize(file);
@@ -57,7 +64,9 @@ public class SocialMediaService {
         return new Upload(id, image.width(), image.height());
     }
 
-    /** 以稳定顺序锁定，绑定失败随发帖事务整体回滚。 */
+    /**
+     * 以稳定顺序锁定，绑定失败随发帖事务整体回滚。
+     */
     @Transactional(propagation = Propagation.MANDATORY)
     public void bind(String userId, String postId, List<String> mediaIds) {
         if (mediaIds == null || mediaIds.isEmpty()) return;
@@ -70,14 +79,17 @@ public class SocialMediaService {
     }
 
     private void claim(String owner, String id, String state, String postId, Integer position) {
-        if (mediaMapper.claim(owner, id, state, postId, position) != 1) throw new ApplicationException(IMAGE_UNAVAILABLE);
+        if (mediaMapper.claim(owner, id, state, postId, position) != 1)
+            throw new ApplicationException(IMAGE_UNAVAILABLE);
     }
 
     private void lockOwner(String ownerId) {
         if (mediaMapper.lockOwner(ownerId) == null) throw unavailable();
     }
 
-    /** 同一用户的并发替换串行执行；旧封面立即不可访问，异步清理。 */
+    /**
+     * 同一用户的并发替换串行执行；旧封面立即不可访问，异步清理。
+     */
     @Transactional
     public Cover setCover(String userId, String mediaId) {
         policy.requireWriter(userId);
@@ -103,7 +115,9 @@ public class SocialMediaService {
         return new Cover(mediaMapper.readCover(owner));
     }
 
-    /** 原图、缩略图共用当前鉴权；未绑定对象仅上传者本人可读。 */
+    /**
+     * 原图、缩略图共用当前鉴权；未绑定对象仅上传者本人可读。
+     */
     public void stream(String viewer, String mediaId, String variant, HttpServletResponse response) throws IOException {
         policy.requireAccess(viewer);
         String id = SocialPage.id(mediaId);
@@ -128,7 +142,9 @@ public class SocialMediaService {
         storage.stream(key, response);
     }
 
-    /** 仅在后台已完成审核工单授权后调用；再次核对媒体确属该工单原帖。 */
+    /**
+     * 仅在后台已完成审核工单授权后调用；再次核对媒体确属该工单原帖。
+     */
     public void streamEvidence(String postId, String mediaId, HttpServletResponse response) throws IOException {
         String key = mediaMapper.readEvidence(postId, mediaId);
         if (key == null) throw unavailable();

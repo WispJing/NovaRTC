@@ -9,8 +9,8 @@ import io.github.xiaotang.novartc.server.dto.FileUploadResponse;
 import io.github.xiaotang.novartc.server.entity.mysql.ImFile;
 import io.github.xiaotang.novartc.server.mapper.ImFileMapper;
 import io.github.xiaotang.novartc.server.service.FileStorageService;
-import io.github.xiaotang.novartc.server.util.MinioUtil;
 import io.github.xiaotang.novartc.server.util.MinioUrlResolver;
+import io.github.xiaotang.novartc.server.util.MinioUtil;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -109,7 +109,7 @@ public class MinioFileStorageServiceImpl implements FileStorageService {
      * 数据库登记失败时回滚已上传对象；补偿失败不覆盖原始登记异常。
      */
     private void removeUploadedObjectAfterRegistrationFailure(String bucket, String objectName,
-                                                               RuntimeException registrationException) {
+                                                              RuntimeException registrationException) {
         try {
             minioUtil.removeObject(bucket, objectName);
             logger.warn("文件信息登记失败，已删除上传对象: {}/{}", bucket, objectName);

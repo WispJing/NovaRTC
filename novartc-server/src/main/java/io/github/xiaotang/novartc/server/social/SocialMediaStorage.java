@@ -2,12 +2,7 @@ package io.github.xiaotang.novartc.server.social;
 
 import io.github.xiaotang.novartc.common.exception.ApplicationException;
 import io.github.xiaotang.novartc.server.config.MinioProperties;
-import io.minio.GetBucketPolicyArgs;
-import io.minio.GetObjectArgs;
-import io.minio.MakeBucketArgs;
-import io.minio.MinioClient;
-import io.minio.PutObjectArgs;
-import io.minio.RemoveObjectArgs;
+import io.minio.*;
 import io.minio.errors.ErrorResponseException;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
@@ -22,7 +17,9 @@ import java.io.InputStream;
 
 import static io.github.xiaotang.novartc.server.social.constants.SocialMediaConstants.*;
 
-/** 不走公共文件代理，不提供对象地址；错误日志中不写对象键和请求签名。 */
+/**
+ * 不走公共文件代理，不提供对象地址；错误日志中不写对象键和请求签名。
+ */
 @Slf4j
 @Component
 public class SocialMediaStorage {
@@ -38,7 +35,9 @@ public class SocialMediaStorage {
         }
     }
 
-    /** 上传前检查现有桶策略；权限不足或不是独立私有桶时拒绝写入，不改写运维策略。 */
+    /**
+     * 上传前检查现有桶策略；权限不足或不是独立私有桶时拒绝写入，不改写运维策略。
+     */
     void save(String original, String thumb, SocialImageCodec.Image image) {
         try {
             try {
@@ -88,7 +87,9 @@ public class SocialMediaStorage {
         }
     }
 
-    /** 删除已进入回收状态的服务端生成对象，重复执行安全。 */
+    /**
+     * 删除已进入回收状态的服务端生成对象，重复执行安全。
+     */
     public void remove(String key) {
         if (key == null || !key.matches(OBJECT_PATTERN)) {
             throw new IllegalArgumentException(INVALID_KEY);

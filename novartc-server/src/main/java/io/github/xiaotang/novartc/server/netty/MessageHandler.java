@@ -7,9 +7,9 @@ import io.github.xiaotang.novartc.server.config.ChatMsgLog;
 import io.github.xiaotang.novartc.server.hermes.application.HermesService;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.github.xiaotang.novartc.server.proto.ChatProtocol;
-import io.github.xiaotang.novartc.server.service.ReliableChatDispatch;
-import io.github.xiaotang.novartc.server.service.MessagePersistenceService;
 import io.github.xiaotang.novartc.server.service.GroupManagementService;
+import io.github.xiaotang.novartc.server.service.MessagePersistenceService;
+import io.github.xiaotang.novartc.server.service.ReliableChatDispatch;
 import io.github.xiaotang.novartc.server.service.UserRelationCacheService;
 import io.github.xiaotang.novartc.server.util.MinioUrlResolver;
 import io.netty.channel.Channel;
@@ -20,9 +20,7 @@ import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
-import static io.github.xiaotang.novartc.server.social.constants.SocialEventConstants.EVENT_SERVER_ONLY;
-import static io.github.xiaotang.novartc.server.social.constants.SocialEventConstants.POST_ID_PATTERN;
-import static io.github.xiaotang.novartc.server.social.constants.SocialEventConstants.SUBSCRIPTION_LIMIT;
+import static io.github.xiaotang.novartc.server.social.constants.SocialEventConstants.*;
 
 @Component
 @ChannelHandler.Sharable

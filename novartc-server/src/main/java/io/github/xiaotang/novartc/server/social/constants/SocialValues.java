@@ -2,9 +2,12 @@ package io.github.xiaotang.novartc.server.social.constants;
 
 import java.util.regex.Pattern;
 
-/** 朋友圈跨域业务字典。持久化值、消息协议和接口值保持一致。 */
+/**
+ * 朋友圈跨域业务字典。持久化值、消息协议和接口值保持一致。
+ */
 public final class SocialValues {
-    private SocialValues() {}
+    private SocialValues() {
+    }
 
     public static final String API_ROOT = "/api/social";
     public static final String ADMIN_ROOT = "/admin/social";

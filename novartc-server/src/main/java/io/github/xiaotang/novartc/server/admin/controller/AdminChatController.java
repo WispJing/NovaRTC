@@ -25,7 +25,9 @@ public class AdminChatController {
     private final AdminConsoleService adminConsoleService;
     private final ReliableChatDispatch reliableDispatch;
 
-    /** 超级管理员按服务端消息编号重放一条死信，返回是否实际入队。 */
+    /**
+     * 超级管理员按服务端消息编号重放一条死信，返回是否实际入队。
+     */
     @PostMapping("/dispatch/{messageId}/replay")
     @AdminPermission("message:audit")
     public boolean replayDispatch(@PathVariable("messageId") String messageId) {

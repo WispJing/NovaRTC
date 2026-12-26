@@ -20,7 +20,9 @@ public class MinioUrlResolver {
     private final String objectPath = "/api/file/object/";
     private final MinioProperties minioProperties;
 
-    /** 兼容旧代理地址和 MinIO 直链；非本桶的绝对地址原样返回。 */
+    /**
+     * 兼容旧代理地址和 MinIO 直链；非本桶的绝对地址原样返回。
+     */
     public String resolve(String value) {
         String objectKey = resolveObjectKey(value);
         if (StringUtils.isBlank(objectKey)) {
@@ -58,7 +60,9 @@ public class MinioUrlResolver {
         return absolute || proxy ? null : normalized;
     }
 
-    /** 消息持久化只接受本应用桶内资源，数据库中只保存对象 key。 */
+    /**
+     * 消息持久化只接受本应用桶内资源，数据库中只保存对象 key。
+     */
     public String messageObjectKey(String value) {
         if (StringUtils.isBlank(value)) {
             return value;
@@ -76,7 +80,9 @@ public class MinioUrlResolver {
         return minioProperties.getBucket() + "/" + key;
     }
 
-    /** 历史消息中只解析资源字段，兼容旧完整 URL 和新的对象 key。 */
+    /**
+     * 历史消息中只解析资源字段，兼容旧完整 URL 和新的对象 key。
+     */
     public Object resolveMessageContent(Object content) {
         if (!(content instanceof Map<?, ?> source)) {
             return content;
@@ -90,14 +96,17 @@ public class MinioUrlResolver {
         return resolved;
     }
 
-    /** 兼容旧客户端发送的完整地址，回执和分发使用同一份根相对路径。 */
+    /**
+     * 兼容旧客户端发送的完整地址，回执和分发使用同一份根相对路径。
+     */
     public ChatMessage.MsgBody resolveMessageAttachments(ChatMessage.MsgBody message) {
         if (message.hasTextContent()) {
             return message;
         }
         ChatMessage.MsgBody.Builder out = message.toBuilder();
         switch (message.getContentCase()) {
-            case IMAGE_CONTENT -> out.getImageContentBuilder().setImageUrl(resolve(message.getImageContent().getImageUrl()));
+            case IMAGE_CONTENT ->
+                    out.getImageContentBuilder().setImageUrl(resolve(message.getImageContent().getImageUrl()));
             case TEXT_AND_IMAGE_CONTENT -> {
                 ChatMessage.TextAndImageContent content = message.getTextAndImageContent();
                 if (content.hasImageContent()) {
@@ -106,9 +115,13 @@ public class MinioUrlResolver {
                 }
             }
             case FILE_CONTENT -> out.getFileContentBuilder().setFileUrl(resolve(message.getFileContent().getFileUrl()));
-            case VIDEO_CONTENT -> out.getVideoContentBuilder().setVideoUrl(resolve(message.getVideoContent().getVideoUrl()));
-            case AUDIO_CONTENT -> out.getAudioContentBuilder().setAudioUrl(resolve(message.getAudioContent().getAudioUrl()));
-            default -> { return message; }
+            case VIDEO_CONTENT ->
+                    out.getVideoContentBuilder().setVideoUrl(resolve(message.getVideoContent().getVideoUrl()));
+            case AUDIO_CONTENT ->
+                    out.getAudioContentBuilder().setAudioUrl(resolve(message.getAudioContent().getAudioUrl()));
+            default -> {
+                return message;
+            }
         }
         return out.build();
     }

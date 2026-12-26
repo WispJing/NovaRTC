@@ -78,7 +78,9 @@ public class IMMessage {
     @Field(MessageFields.DELIVERY_DEVICES)
     private List<String> deliveryDevices;
 
-    /** 账号首次成功确认的登录会话摘要，不存令牌，不作为其他设备的同步进度。 */
+    /**
+     * 账号首次成功确认的登录会话摘要，不存令牌，不作为其他设备的同步进度。
+     */
     public record Delivery(Instant confirmedAt, String sessionHash, String batchId) {
     }
 
@@ -86,7 +88,9 @@ public class IMMessage {
     @Field(DispatchFields.DISPATCH)
     private Dispatch dispatch;
 
-    /** 只记录调度元数据，正文和附件复用同一文档的持久化快照。 */
+    /**
+     * 只记录调度元数据，正文和附件复用同一文档的持久化快照。
+     */
     public record Dispatch(DispatchStatus status, int attempts, Instant nextRetryAt, Instant leaseUntil,
                            String leaseOwner, long leaseVersion, String lastError) {
         public static Dispatch pending(Instant now) {

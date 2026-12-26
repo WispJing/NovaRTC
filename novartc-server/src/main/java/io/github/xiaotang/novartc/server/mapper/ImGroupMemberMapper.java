@@ -14,7 +14,8 @@ import java.util.List;
  * 群成员 Mapper，负责群成员关系表的数据访问。
  */
 public interface ImGroupMemberMapper extends BaseMapper<ImGroupMember> {
-    record SpeakingState(String groupId, String role, boolean muteAll, LocalDateTime muteUntil) {}
+    record SpeakingState(String groupId, String role, boolean muteAll, LocalDateTime muteUntil) {
+    }
 
     @Select("""
             SELECT m.group_id AS groupId, m.member_role AS `role`, g.mute_all AS muteAll, m.mute_until AS muteUntil
@@ -23,7 +24,8 @@ public interface ImGroupMemberMapper extends BaseMapper<ImGroupMember> {
             """)
     List<SpeakingState> speakingStates(@Param("userId") String userId);
 
-    record SendPermission(String role, boolean muteAll, boolean muted) {}
+    record SendPermission(String role, boolean muteAll, boolean muted) {
+    }
 
     @Select("""
             SELECT m.member_role AS `role`, g.mute_all AS muteAll,
@@ -51,7 +53,9 @@ public interface ImGroupMemberMapper extends BaseMapper<ImGroupMember> {
             """)
     List<String> selectActiveChatMemberIds(@Param("groupId") String groupId, @Param("chatId") String chatId);
 
-    record MemberDetail(String userId, String role, LocalDateTime muteUntil, String username, String avatarUrl, String userNum) {}
+    record MemberDetail(String userId, String role, LocalDateTime muteUntil, String username, String avatarUrl,
+                        String userNum) {
+    }
 
     @Select("""
             SELECT m.user_id AS userId, m.member_role AS `role`, m.mute_until AS muteUntil,
@@ -61,7 +65,8 @@ public interface ImGroupMemberMapper extends BaseMapper<ImGroupMember> {
             """)
     List<MemberDetail> selectMemberDetails(@Param("groupId") String groupId);
 
-    record MemberSnapshot(String userId, String role, LocalDateTime muteUntil) {}
+    record MemberSnapshot(String userId, String role, LocalDateTime muteUntil) {
+    }
 
     @Select("""
             SELECT user_id AS userId, member_role AS `role`, mute_until AS muteUntil
@@ -69,7 +74,9 @@ public interface ImGroupMemberMapper extends BaseMapper<ImGroupMember> {
             """)
     List<MemberSnapshot> selectMemberSnapshots(@Param("groupId") String groupId);
 
-    /** null 表示从未加入；已退出成员复用原记录，避免违反群成员唯一键。 */
+    /**
+     * null 表示从未加入；已退出成员复用原记录，避免违反群成员唯一键。
+     */
     @Select("SELECT is_deleted FROM im_group_member WHERE group_id=#{groupId} AND user_id=#{userId}")
     Boolean selectDeletionState(@Param("groupId") String groupId, @Param("userId") String userId);
 

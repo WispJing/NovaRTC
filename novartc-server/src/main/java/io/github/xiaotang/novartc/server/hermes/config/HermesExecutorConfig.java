@@ -6,7 +6,9 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.util.concurrent.ThreadPoolExecutor;
 
-/** 独立有界线程池，饱和时拒绝，不把供应商调用回退到 IM 线程。 */
+/**
+ * 独立有界线程池，饱和时拒绝，不把供应商调用回退到 IM 线程。
+ */
 @Configuration(proxyBeanMethods = false)
 public class HermesExecutorConfig {
     @Bean("hermesExecutor")

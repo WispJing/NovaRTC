@@ -17,7 +17,9 @@ import static io.github.xiaotang.novartc.server.social.SocialPolicy.unavailable;
 import static io.github.xiaotang.novartc.server.social.constants.SocialTimelineConstants.*;
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
 
-/** 先对候选动态分页，再批量加载经可见性过滤的媒体和互动，避免逐帖查询。 */
+/**
+ * 先对候选动态分页，再批量加载经可见性过滤的媒体和互动，避免逐帖查询。
+ */
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -27,25 +29,48 @@ public class SocialReader {
     private final SocialPolicy policy;
     private final MinioUrlResolver urls;
 
-    public record Person(String id, String name, String avatar) {}
-    public record Comment(String id, Person author, String text, String rootId, String replyTo, long createdAt) {}
-    public record Media(String id, int width, int height) {}
-    public record Preference(Person user, boolean muted, boolean blocked) {}
+    public record Person(String id, String name, String avatar) {
+    }
+
+    public record Comment(String id, Person author, String text, String rootId, String replyTo, long createdAt) {
+    }
+
+    public record Media(String id, int width, int height) {
+    }
+
+    public record Preference(Person user, boolean muted, boolean blocked) {
+    }
+
     public record Card(String id, Person author, String body, String status, String visibility, int version,
                        long createdAt, Long publishedAt, List<Media> media, boolean likedByMe, long visibleLikeCount,
-                       List<Person> likes, long visibleCommentCount, List<Comment> commentPreview) {}
+                       List<Person> likes, long visibleCommentCount, List<Comment> commentPreview) {
+    }
 
     // 查询投影按 XML 列顺序构造；未发布动态只返回状态，不加载互动和媒体。
-    public record FeedQuery(String viewer, String owner, boolean mine, LocalDateTime ts, String edge, int take) {}
-    public record Row(String id, String uid, String username, String avatar, String body, String status, String visibility,
-                      int version, LocalDateTime createdAt, LocalDateTime publishedAt) {}
-    public record MediaRow(String postId, String id, int width, int height) {}
-    public record LikePreview(String postId, String uid, String username, String avatar, long total, boolean mine) {}
-    public record LikeRow(String id, String uid, String username, String avatar, LocalDateTime createdAt) {}
+    public record FeedQuery(String viewer, String owner, boolean mine, LocalDateTime ts, String edge, int take) {
+    }
+
+    public record Row(String id, String uid, String username, String avatar, String body, String status,
+                      String visibility,
+                      int version, LocalDateTime createdAt, LocalDateTime publishedAt) {
+    }
+
+    public record MediaRow(String postId, String id, int width, int height) {
+    }
+
+    public record LikePreview(String postId, String uid, String username, String avatar, long total, boolean mine) {
+    }
+
+    public record LikeRow(String id, String uid, String username, String avatar, LocalDateTime createdAt) {
+    }
+
     public record PreferenceRow(String id, String uid, String username, String avatar, boolean muted, boolean blocked,
-                                LocalDateTime updatedAt) {}
+                                LocalDateTime updatedAt) {
+    }
+
     public record CommentRow(String id, String uid, String username, String avatar, String body, String rootId,
-                             String replyTo, LocalDateTime createdAt, String postId, long total) {}
+                             String replyTo, LocalDateTime createdAt, String postId, long total) {
+    }
 
     private static long millis(LocalDateTime time) {
         return time.toInstant(ZoneOffset.UTC).toEpochMilli();

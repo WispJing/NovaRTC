@@ -24,22 +24,14 @@ import org.springframework.stereotype.Service;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.UUID;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.Semaphore;
-import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 
 import static io.github.xiaotang.novartc.server.entity.mongodb.DispatchFields.*;
-import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.CHAT_ID;
-import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.CHAT_SEQ;
-import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.CHAT_SEQ_INDEX;
-import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.MESSAGE_ID;
-import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.MESSAGE_ID_INDEX;
-import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.RECALLED;
+import static io.github.xiaotang.novartc.server.entity.mongodb.MessageFields.*;
 
-/** MongoDB 单文档发件箱。交接允许重复，不能用交接结果推断客户端已收到。 */
+/**
+ * MongoDB 单文档发件箱。交接允许重复，不能用交接结果推断客户端已收到。
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -89,7 +81,9 @@ public class ReliableChatDispatch {
         workers.shutdown();
     }
 
-    /** 已向发送方确认入库，后续异常不能再发送“保存失败”的系统消息。 */
+    /**
+     * 已向发送方确认入库，后续异常不能再发送“保存失败”的系统消息。
+     */
     public void dispatchNow(ChatMessage.MsgBody persisted) {
         String messageId = persisted.getMessageId();
         try {
@@ -189,7 +183,9 @@ public class ReliableChatDispatch {
         return mongo.updateFirst(owned, result, IMMessage.class).getModifiedCount() == 1;
     }
 
-    /** 仅将死信放回补偿扫描，不绕过普通分发的权限校验或直接发送正文。 */
+    /**
+     * 仅将死信放回补偿扫描，不绕过普通分发的权限校验或直接发送正文。
+     */
     public boolean replay(String messageId, String operator) {
         Query dead = Query.query(Criteria.where(MESSAGE_ID).is(messageId).and(STATUS).is(DispatchStatus.DEAD)
                 .and(RECALLED).ne(true));

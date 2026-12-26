@@ -19,7 +19,9 @@ import static io.github.xiaotang.novartc.server.social.constants.SocialMediaCons
 import static io.github.xiaotang.novartc.server.social.constants.SocialModerationConstants.*;
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.OPEN;
 
-/** 后台按工单查证、处置；不提供好友动态搜索、全量列表或按对象键直接下载。 */
+/**
+ * 后台按工单查证、处置；不提供好友动态搜索、全量列表或按对象键直接下载。
+ */
 @RestController
 @RequestMapping(REPORT_ADMIN_ROOT)
 @RequiredArgsConstructor
@@ -31,7 +33,7 @@ public class AdminSocialController {
     @GetMapping
     @AdminPermission(PERM_VIEW)
     public SocialPage.Page<Map<String, Object>> list(@RequestParam(value = STATUS, defaultValue = OPEN) String status,
-                                                      @RequestParam(value = CURSOR, required = false) String cursor) {
+                                                     @RequestParam(value = CURSOR, required = false) String cursor) {
         return cases.list(AdminContextHolder.getUserId(), status, cursor);
     }
 

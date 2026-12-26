@@ -20,7 +20,9 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** 分发路径只做内存计数。所有节点共享 UTC 分钟桶及最近一次巡检快照。 */
+/**
+ * 分发路径只做内存计数。所有节点共享 UTC 分钟桶及最近一次巡检快照。
+ */
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -104,7 +106,9 @@ public class ReliabilityMetrics {
         }
     }
 
-    /** 只统计已经结束的五个分钟桶，不因本轮执行时间偏移改变分母。 */
+    /**
+     * 只统计已经结束的五个分钟桶，不因本轮执行时间偏移改变分母。
+     */
     public Map<String, Long> window(Instant now) {
         Map<String, Long> counts = new HashMap<>();
         for (int i = 1; i <= 5; i++) {

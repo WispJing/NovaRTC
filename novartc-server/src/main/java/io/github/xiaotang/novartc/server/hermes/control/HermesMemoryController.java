@@ -3,24 +3,21 @@ package io.github.xiaotang.novartc.server.hermes.control;
 import io.github.xiaotang.novartc.common.exception.BusinessException;
 import io.github.xiaotang.novartc.common.result.ResultCode;
 import io.github.xiaotang.novartc.server.config.UserContextHolder;
+import io.github.xiaotang.novartc.server.entity.mongodb.IMMessage;
 import io.github.xiaotang.novartc.server.hermes.config.HermesProperties;
 import io.github.xiaotang.novartc.server.hermes.memory.MemoryPort;
-import io.github.xiaotang.novartc.server.entity.mongodb.IMMessage;
-import io.github.xiaotang.novartc.server.repository.mongodb.IMMessageRepository;
 import io.github.xiaotang.novartc.server.hermes.state.HermesStateService;
+import io.github.xiaotang.novartc.server.repository.mongodb.IMMessageRepository;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
-/** 当前登录人身份只从已校验 Token 上下文获取，绝不接受浏览器自报 speakerId。 */
+/**
+ * 当前登录人身份只从已校验 Token 上下文获取，绝不接受浏览器自报 speakerId。
+ */
 @RestController
 @RequestMapping("/api/hermes/groups/{chatId}/memory")
 @RequiredArgsConstructor
@@ -32,9 +29,14 @@ public class HermesMemoryController {
     private final IMMessageRepository messages;
     private final HermesStateService state;
 
-    public record Consent(Boolean optOut) { }
-    public record Confirmation(String confirmation) { }
-    public record PrivacyView(boolean optOut, boolean groupMemoryBlocked) { }
+    public record Consent(Boolean optOut) {
+    }
+
+    public record Confirmation(String confirmation) {
+    }
+
+    public record PrivacyView(boolean optOut, boolean groupMemoryBlocked) {
+    }
 
     @GetMapping("/privacy")
     public PrivacyView privacy(@PathVariable("chatId") String chatId) {
@@ -125,7 +127,8 @@ public class HermesMemoryController {
     }
 
     private void requireMemory() {
-        if (!properties.isEnabled() || !properties.getMemory().isEnabled()) throw new BusinessException(ResultCode.PARAM_ERROR.code(), "Hermes 记忆服务未启用");
+        if (!properties.isEnabled() || !properties.getMemory().isEnabled())
+            throw new BusinessException(ResultCode.PARAM_ERROR.code(), "Hermes 记忆服务未启用");
     }
 
     private void confirm(Confirmation request, String expected) {

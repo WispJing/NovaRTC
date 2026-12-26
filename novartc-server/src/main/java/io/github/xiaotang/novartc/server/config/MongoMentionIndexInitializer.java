@@ -12,7 +12,9 @@ import org.springframework.data.mongodb.core.index.PartialIndexFilter;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.stereotype.Component;
 
-/** 仅索引含提及目标的消息，供会话列表按账号查询。 */
+/**
+ * 仅索引含提及目标的消息，供会话列表按账号查询。
+ */
 @Component
 @RequiredArgsConstructor
 public class MongoMentionIndexInitializer {

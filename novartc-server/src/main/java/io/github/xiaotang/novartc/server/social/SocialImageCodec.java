@@ -10,9 +10,7 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
-import java.awt.Color;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
+import java.awt.*;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -24,10 +22,13 @@ import java.util.concurrent.Semaphore;
 
 import static io.github.xiaotang.novartc.server.social.constants.SocialMediaConstants.*;
 
-/** 先查容器及尺寸再解码，重绘后上传；原始文件、EXIF 和嵌入缩略图都不入桶。 */
+/**
+ * 先查容器及尺寸再解码，重绘后上传；原始文件、EXIF 和嵌入缩略图都不入桶。
+ */
 @Component
 class SocialImageCodec {
-    record Image(int width, int height, byte[] original, byte[] thumb) {}
+    record Image(int width, int height, byte[] original, byte[] thumb) {
+    }
 
     private static final int MAX_BYTES = 10 * 1024 * 1024;
     // 2500 万像素原图和旋转后的 RGB 光栅总计可超过 180 MB，限制单节点并发解码。
@@ -85,7 +86,8 @@ class SocialImageCodec {
         for (int offset = png ? 8 : 12; offset + 8 <= bytes.length; ) {
             int type = data.order(ByteOrder.BIG_ENDIAN).getInt(offset + (png ? 4 : 0));
             int size = png ? data.getInt(offset) : data.order(ByteOrder.LITTLE_ENDIAN).getInt(offset + 4);
-            if (size < 0 || size > bytes.length - offset - (png ? 12 : 8)) throw new ApplicationException(TRUNCATED_IMAGE);
+            if (size < 0 || size > bytes.length - offset - (png ? 12 : 8))
+                throw new ApplicationException(TRUNCATED_IMAGE);
             if (png ? type == 0x6163544c : type == 0x414e494d || type == 0x414e4d46
                     || (type == 0x56503858 && size > 0 && (bytes[offset + 8] & 2) != 0)) {
                 throw new ApplicationException(ANIMATED_IMAGE);

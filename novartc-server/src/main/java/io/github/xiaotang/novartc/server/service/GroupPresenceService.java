@@ -20,7 +20,9 @@ public class GroupPresenceService {
     private final UserRouteService userRouteService;
     private final RealtimeEventService realtimeEventService;
 
-    /** 群成员变更时也使用此口径，多个实例同时在线只计算一次。 */
+    /**
+     * 群成员变更时也使用此口径，多个实例同时在线只计算一次。
+     */
     public Set<String> onlineMemberIds(Collection<String> memberIds) {
         return memberIds.stream()
                 .filter(StringUtils::isNotBlank)
@@ -29,7 +31,9 @@ public class GroupPresenceService {
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
-    /** 由在线状态线程池调用，共同群重叠的用户只查一次路由。 */
+    /**
+     * 由在线状态线程池调用，共同群重叠的用户只查一次路由。
+     */
     public void broadcast(Map<String, Set<String>> groupMembers) {
         if (groupMembers.isEmpty()) return;
         Set<String> members = new LinkedHashSet<>();

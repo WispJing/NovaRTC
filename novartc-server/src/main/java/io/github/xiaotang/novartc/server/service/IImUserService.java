@@ -1,7 +1,7 @@
 package io.github.xiaotang.novartc.server.service;
 
-import io.github.xiaotang.novartc.server.entity.mysql.ImUser;
 import com.baomidou.mybatisplus.extension.service.IService;
+import io.github.xiaotang.novartc.server.entity.mysql.ImUser;
 
 import java.util.Map;
 import java.util.Set;
@@ -15,7 +15,9 @@ public interface IImUserService extends IService<ImUser> {
      */
     ImUser selectByUserId(String userId);
 
-    /** 按 ID 批量查询未删除用户的展示资料（ID、编号、昵称、头像）。 */
+    /**
+     * 按 ID 批量查询未删除用户的展示资料（ID、编号、昵称、头像）。
+     */
     Map<String, ImUser> getActiveUserMap(Set<String> userIds);
 
     /**

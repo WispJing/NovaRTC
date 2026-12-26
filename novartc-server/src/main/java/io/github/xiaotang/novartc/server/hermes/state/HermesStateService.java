@@ -111,7 +111,9 @@ public class HermesStateService {
         return execute(MARK, List.of(key(chatId, "event:" + digest(messageId))), Long.toString(eventTtlSeconds));
     }
 
-    /** 固定租期，不续租。调用者须在每次外部调用及发送前检查 owns 和总 deadline。 */
+    /**
+     * 固定租期，不续租。调用者须在每次外部调用及发送前检查 owns 和总 deadline。
+     */
     public String acquire(String chatId) {
         var runtime = properties.getRuntime();
         if (runtime.getLeaseSeconds() <= runtime.getDeadlineSeconds() || runtime.getDeadlineSeconds() <= 0) {
@@ -144,7 +146,9 @@ public class HermesStateService {
         if (owner != null) execute(RELEASE, List.of(key(chatId, "execution")), owner);
     }
 
-    /** UTC 日双额度原子预扣，任何查询/执行故障均拒绝；零或负预算表示禁止调用。 */
+    /**
+     * UTC 日双额度原子预扣，任何查询/执行故障均拒绝；零或负预算表示禁止调用。
+     */
     public boolean reserve(String chatId, int units) {
         return reserve(chatId, (long) units);
     }
@@ -161,7 +165,9 @@ public class HermesStateService {
                 Long.toString((day + 1) * 86400), Long.toString(day));
     }
 
-    /** 发送前原子占用小时消息额度（保守不返还），直接/被动分别计数。 */
+    /**
+     * 发送前原子占用小时消息额度（保守不返还），直接/被动分别计数。
+     */
     public boolean allowReply(String chatId, boolean direct) {
         long hour = Math.floorDiv(Instant.now(clock).getEpochSecond(), 3600);
         int limit = direct ? properties.getBudget().getDirectHourlyLimit() : properties.getBudget().getPassiveHourlyLimit();
@@ -274,6 +280,9 @@ public class HermesStateService {
         return new DefaultRedisScript<>(source, Long.class);
     }
 
-    /** turns 为剩余接续轮数；直接提问重置，关联被动接续消耗一轮。 */
-    public record Followup(String speakerId, String messageId, String topic, int turns) { }
+    /**
+     * turns 为剩余接续轮数；直接提问重置，关联被动接续消耗一轮。
+     */
+    public record Followup(String speakerId, String messageId, String topic, int turns) {
+    }
 }

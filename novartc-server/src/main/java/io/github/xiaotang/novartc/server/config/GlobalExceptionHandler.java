@@ -2,9 +2,9 @@ package io.github.xiaotang.novartc.server.config;
 
 import io.github.xiaotang.novartc.common.exception.ApplicationException;
 import io.github.xiaotang.novartc.common.exception.BusinessException;
-import io.github.xiaotang.novartc.server.social.constants.SocialTimelineConstants;
 import io.github.xiaotang.novartc.common.result.Result;
 import io.github.xiaotang.novartc.common.result.ResultCode;
+import io.github.xiaotang.novartc.server.social.constants.SocialTimelineConstants;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

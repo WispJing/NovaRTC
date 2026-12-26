@@ -13,7 +13,9 @@ import org.springframework.transaction.annotation.Transactional;
 import static io.github.xiaotang.novartc.server.social.constants.SocialModerationConstants.*;
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
 
-/** 审核、通知、动态失效和审计必须一起提交；管理员不直接指定作者或原帖。 */
+/**
+ * 审核、通知、动态失效和审计必须一起提交；管理员不直接指定作者或原帖。
+ */
 @Service
 @RequiredArgsConstructor
 public class SocialModerationDecisions {
@@ -23,8 +25,11 @@ public class SocialModerationDecisions {
     private final SocialFanout fanout;
     private final SocialPolicy policy;
 
-    public record Decision(String action, String reason) {}
-    public record Restriction(Boolean enabled, Integer minutes, String reason) {}
+    public record Decision(String action, String reason) {
+    }
+
+    public record Restriction(Boolean enabled, Integer minutes, String reason) {
+    }
 
     private String next(Ticket ticket, Target target, String action) {
         String before = target.status();
@@ -70,7 +75,8 @@ public class SocialModerationDecisions {
     private void apply(Ticket ticket, Target target, String after) {
         boolean publish = PUBLISHED.equals(after);
         if (POST.equals(ticket.type())) {
-            if (moderationMapper.updatePost(ticket.targetId(), target.status(), after) != 1) throw SocialPolicy.unavailable();
+            if (moderationMapper.updatePost(ticket.targetId(), target.status(), after) != 1)
+                throw SocialPolicy.unavailable();
             fanout.refresh(ticket.postId(), publish ? FEED : INVALIDATE);
         } else {
             if (publish) {
@@ -81,19 +87,23 @@ public class SocialModerationDecisions {
                     throw SocialPolicy.unavailable();
                 }
             }
-            if (moderationMapper.updateComment(ticket.targetId(), target.status(), after) != 1) throw SocialPolicy.unavailable();
+            if (moderationMapper.updateComment(ticket.targetId(), target.status(), after) != 1)
+                throw SocialPolicy.unavailable();
             if (publish && REVIEW.equals(ticket.kind())) notices.comment(ticket.targetId());
             else fanout.refresh(ticket.postId(), publish ? REFRESH : INVALIDATE);
         }
     }
 
-    /** 对已确认违规的内容作者禁发；到期自动失效，解除操作须指向原处罚工单。 */
+    /**
+     * 对已确认违规的内容作者禁发；到期自动失效，解除操作须指向原处罚工单。
+     */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void restrict(String reportId, String operator, Restriction input) {
         if (input.enabled() == null) throw new ApplicationException(INVALID_RESTRICTION);
         String reason = SocialModerationCases.reason(input.reason(), MAX_OPERATOR_REASON_LENGTH);
         Ticket ticket = cases.ticket(reportId);
-        if (operator.equals(ticket.author()) || operator.equals(ticket.reporter())) throw new ApplicationException(OPERATOR_CONFLICT);
+        if (operator.equals(ticket.author()) || operator.equals(ticket.reporter()))
+            throw new ApplicationException(OPERATOR_CONFLICT);
         if (input.enabled()) {
             if (input.minutes() == null || input.minutes() < MIN_RESTRICTION_MINUTES || input.minutes() > MAX_RESTRICTION_MINUTES) {
                 throw new ApplicationException(INVALID_DURATION);

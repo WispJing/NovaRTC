@@ -8,7 +8,9 @@ import java.util.List;
 
 import static io.github.xiaotang.novartc.server.social.constants.SocialTimelineConstants.*;
 
-/** 动态可见性、时间线及互动查询。 */
+/**
+ * 动态可见性、时间线及互动查询。
+ */
 public interface SocialTimelineMapper {
     boolean canSeeProfile(@Param(VIEWER) String viewer, @Param(OWNER) String owner);
 

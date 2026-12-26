@@ -11,7 +11,9 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 
-/** 组装历史消息公共字段；已读状态、引用和客户端标识由各入口按权限补充。 */
+/**
+ * 组装历史消息公共字段；已读状态、引用和客户端标识由各入口按权限补充。
+ */
 @Component
 @RequiredArgsConstructor
 public class ChatHistoryAssembler {

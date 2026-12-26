@@ -11,15 +11,13 @@ import org.springframework.stereotype.Component;
 
 import java.net.InetAddress;
 import java.net.URI;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Set;
+import java.util.*;
 
 import static io.github.xiaotang.novartc.server.hermes.llm.ProviderException.Category;
 
-/** Tavily POST /search。仅搜索，不抓取 URL；预算、脱敏与隔离缓存由上游负责。 */
+/**
+ * Tavily POST /search。仅搜索，不抓取 URL；预算、脱敏与隔离缓存由上游负责。
+ */
 @Component
 public class TavilySearchClient implements SearchPort {
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -96,7 +94,9 @@ public class TavilySearchClient implements SearchPort {
         return List.copyOf(output);
     }
 
-    /** 不解析域名，避免为结果验证新增网络请求；域名解析后的 SSRF 校验属于未来抓取层。 */
+    /**
+     * 不解析域名，避免为结果验证新增网络请求；域名解析后的 SSRF 校验属于未来抓取层。
+     */
     static boolean isPublicHttpUrl(String url) {
         try {
             URI uri = URI.create(url);

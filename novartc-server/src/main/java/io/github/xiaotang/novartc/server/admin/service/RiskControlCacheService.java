@@ -20,13 +20,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -114,7 +108,7 @@ public class RiskControlCacheService {
             return null;
         }
         return loadJsonList(buildUserControlKey(userId), new TypeReference<List<RiskUserControl>>() {
-                }, () -> refreshUserControlCache(userId))
+        }, () -> refreshUserControlCache(userId))
                 .stream()
                 .filter(item -> controlType.name().equals(item.getControlType()))
                 .filter(item -> scope.matches(item.getScope()))
@@ -129,7 +123,7 @@ public class RiskControlCacheService {
         }
         if (muteScope == GroupMuteScope.GROUP_ALL) {
             return loadJsonList(buildGroupAllMuteKey(groupId), new TypeReference<List<RiskGroupMute>>() {
-                    }, () -> refreshGroupMuteCache(groupId))
+            }, () -> refreshGroupMuteCache(groupId))
                     .stream()
                     .filter(this::isActive)
                     .findFirst()
@@ -139,7 +133,7 @@ public class RiskControlCacheService {
             return null;
         }
         return loadJsonList(buildGroupUserMuteKey(groupId, userId), new TypeReference<List<RiskGroupMute>>() {
-                }, () -> refreshGroupMuteCache(groupId))
+        }, () -> refreshGroupMuteCache(groupId))
                 .stream()
                 .filter(this::isActive)
                 .findFirst()

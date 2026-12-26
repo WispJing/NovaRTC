@@ -9,14 +9,11 @@ import org.springframework.stereotype.Component;
 import java.net.URI;
 import java.time.LocalTime;
 import java.time.ZoneId;
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 
-/** Hermes 配置；关闭功能时不要求供应商密钥。endpoint 为完整请求地址。 */
+/**
+ * Hermes 配置；关闭功能时不要求供应商密钥。endpoint 为完整请求地址。
+ */
 @Data
 @Component
 @ConfigurationProperties("im.hermes")
@@ -31,7 +28,9 @@ public class HermesProperties {
     private String persona = "你是 Hermes，一个群聊 AI 助手。友善、克制、简洁，不伪装真人，不编造事实。";
     private List<String> blockedTerms = new ArrayList<>();
     private GroupPolicy defaultGroup = new GroupPolicy();
-    /** 仅用于拒绝未迁移的旧配置，绝不参与授权。 */
+    /**
+     * 仅用于拒绝未迁移的旧配置，绝不参与授权。
+     */
     private Map<String, GroupPolicy> groups = new LinkedHashMap<>();
     private Models models = new Models();
     private Search search = new Search();
@@ -39,7 +38,7 @@ public class HermesProperties {
     private Runtime runtime = new Runtime();
     private Budget budget = new Budget();
 
-    public enum WakeMode { MENTION, PASSIVE, HYBRID }
+    public enum WakeMode {MENTION, PASSIVE, HYBRID}
 
     @Data
     public static class GroupPolicy {
@@ -141,7 +140,9 @@ public class HermesProperties {
         private int directHourlyLimit = 60;
     }
 
-    /** 仅在全局启用时校验依赖；错误只描述配置项，不输出配置值。 */
+    /**
+     * 仅在全局启用时校验依赖；错误只描述配置项，不输出配置值。
+     */
     @PostConstruct
     public void validate() {
         require(groups == null || groups.isEmpty(), "groups removed; migrate to default-group");
@@ -166,8 +167,8 @@ public class HermesProperties {
                 && bounded(runtime.maxReplyChars, 12000) && bounded(runtime.cooldownSeconds, 3600)
                 && bounded(runtime.followupSeconds, 3600) && bounded(runtime.followupTurns, 20), "runtime.limits");
         require(bounded(runtime.queueCapacity, 4096) && bounded(runtime.corePoolSize, 64)
-                && bounded(runtime.maxPoolSize, 128) && runtime.maxPoolSize >= runtime.corePoolSize
-                && bounded(runtime.memoryPoolSize, 16) && bounded(runtime.memoryQueueCapacity, 4096),
+                        && bounded(runtime.maxPoolSize, 128) && runtime.maxPoolSize >= runtime.corePoolSize
+                        && bounded(runtime.memoryPoolSize, 16) && bounded(runtime.memoryQueueCapacity, 4096),
                 "runtime.executor");
         require(bounded(budget.globalDailyUnits, 1_000_000_000_000L)
                 && bounded(budget.groupDailyUnits, 1_000_000_000_000L)

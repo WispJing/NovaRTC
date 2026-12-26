@@ -16,9 +16,9 @@ import io.github.xiaotang.novartc.server.repository.mongodb.IMMessageRepository;
 import io.github.xiaotang.novartc.server.service.MessagePersistenceService;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
-import org.springframework.stereotype.Component;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -30,7 +30,9 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
-/** IM 端口适配：不调用面向当前登录人的历史接口，不读取 ThreadLocal 身份。 */
+/**
+ * IM 端口适配：不调用面向当前登录人的历史接口，不读取 ThreadLocal 身份。
+ */
 @Component
 @RequiredArgsConstructor
 public class HermesChatAdapter {
@@ -69,7 +71,8 @@ public class HermesChatAdapter {
             if (Boolean.TRUE.equals(row.getRecalled()) || !"TEXT".equals(row.getMessageType())
                     || StringUtils.isBlank(row.getMessageText()) || texts.sensitive(row.getMessageText())) continue;
             if (!row.getSenderId().equals(properties.getBotId())
-                    && !membership.computeIfAbsent(row.getChatId(), access::membershipCheck).member(row.getSenderId())) continue;
+                    && !membership.computeIfAbsent(row.getChatId(), access::membershipCheck).member(row.getSenderId()))
+                continue;
             if (properties.getAutomatedUserIds().contains(row.getSenderId())) continue;
             int remaining = properties.getRuntime().getContextChars() - chars;
             if (remaining <= 0) break;

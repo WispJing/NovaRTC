@@ -9,7 +9,9 @@ import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
-/** 从首次入库的快照恢复普通聊天帧，不重新展开提及或生成新编号。 */
+/**
+ * 从首次入库的快照恢复普通聊天帧，不重新展开提及或生成新编号。
+ */
 @Component
 @RequiredArgsConstructor
 class DispatchMessageAssembler {

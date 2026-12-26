@@ -1,12 +1,7 @@
 package io.github.xiaotang.novartc.server.controller;
 
 import io.github.xiaotang.novartc.server.config.UserContextHolder;
-import io.github.xiaotang.novartc.server.dto.ChatInfoVO;
-import io.github.xiaotang.novartc.server.dto.ContactVO;
-import io.github.xiaotang.novartc.server.dto.FriendRequestCreateRequest;
-import io.github.xiaotang.novartc.server.dto.FriendRequestHandleRequest;
-import io.github.xiaotang.novartc.server.dto.FriendRequestVO;
-import io.github.xiaotang.novartc.server.dto.StartChatRequest;
+import io.github.xiaotang.novartc.server.dto.*;
 import io.github.xiaotang.novartc.server.service.ContactService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PostMapping;

@@ -17,16 +17,12 @@ import org.springframework.stereotype.Component;
 import java.util.Collection;
 import java.util.Set;
 
-import static io.github.xiaotang.novartc.server.social.constants.SocialEventConstants.EVENT_ID_PREFIX;
-import static io.github.xiaotang.novartc.server.social.constants.SocialEventConstants.EVENT_SENDER;
-import static io.github.xiaotang.novartc.server.social.constants.SocialEventConstants.POST_ID_PATTERN;
-import static io.github.xiaotang.novartc.server.social.constants.SocialValues.FEED;
-import static io.github.xiaotang.novartc.server.social.constants.SocialValues.INVALIDATE;
-import static io.github.xiaotang.novartc.server.social.constants.SocialValues.NOTICE;
-import static io.github.xiaotang.novartc.server.social.constants.SocialValues.READ;
-import static io.github.xiaotang.novartc.server.social.constants.SocialValues.REFRESH;
+import static io.github.xiaotang.novartc.server.social.constants.SocialEventConstants.*;
+import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
 
-/** 生产、消费和本地直投共用当前可见范围；查询异常必须交给上层重试。 */
+/**
+ * 生产、消费和本地直投共用当前可见范围；查询异常必须交给上层重试。
+ */
 @Component
 @RequiredArgsConstructor
 public class ChatDeliveryGuard {
@@ -66,13 +62,16 @@ public class ChatDeliveryGuard {
         return target.isBlank() ? Set.of() : Set.of(target);
     }
 
-    /** 领取任务和远端 MQ 消费之间可能发生删帖或拉黑。失效提示不携带目标，不能按新权限丢弃。 */
+    /**
+     * 领取任务和远端 MQ 消费之间可能发生删帖或拉黑。失效提示不携带目标，不能按新权限丢弃。
+     */
     private Set<String> socialTargets(ChatMessage.MsgBody message) {
         String target = message.getSingleChatInfo().getUser2Id();
         var event = message.getSocialEvent();
         if (target.isBlank() || message.getIsGroup() || message.hasGroupChatInfo()
                 || !message.getSingleChatInfo().getChatId().isEmpty() || !EVENT_SENDER.equals(message.getSender().getUserId())
-                || event.getEventId().isBlank() || !message.getMessageId().equals(EVENT_ID_PREFIX + event.getEventId())) return Set.of();
+                || event.getEventId().isBlank() || !message.getMessageId().equals(EVENT_ID_PREFIX + event.getEventId()))
+            return Set.of();
         String id = event.getPostId();
         if (!id.isEmpty() && !POST_ID_PATTERN.matcher(id).matches()) return Set.of();
         boolean allowed = switch (event.getKind()) {
@@ -110,7 +109,9 @@ public class ChatDeliveryGuard {
         send(message, visibleTargets(message));
     }
 
-    /** MQ 头或之前的路由快照只能缩小接收范围，不能作为授权依据。 */
+    /**
+     * MQ 头或之前的路由快照只能缩小接收范围，不能作为授权依据。
+     */
     public void deliverLocal(ChatMessage.MsgBody message, Set<String> candidates) {
         if (candidates.isEmpty()) return;
         Set<String> allowed = visibleTargets(message);

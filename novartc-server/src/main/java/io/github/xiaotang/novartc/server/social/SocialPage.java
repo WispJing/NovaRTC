@@ -20,7 +20,9 @@ import java.util.function.Function;
 import static io.github.xiaotang.novartc.server.social.constants.SocialTimelineConstants.*;
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
 
-/** 游标只记录排序边界，签名绑定用户和查询范围，翻页时重新鉴权。 */
+/**
+ * 游标只记录排序边界，签名绑定用户和查询范围，翻页时重新鉴权。
+ */
 @Component
 public class SocialPage {
     private final SecretKeySpec key;
@@ -31,7 +33,9 @@ public class SocialPage {
         key = new SecretKeySpec(raw, MAC_ALGORITHM);
     }
 
-    public record Page<T>(List<T> items, String nextCursor, boolean hasMore) {}
+    public record Page<T>(List<T> items, String nextCursor, boolean hasMore) {
+    }
+
     public record Boundary(long time, String id) {
         public LocalDateTime timestamp() {
             return LocalDateTime.ofInstant(Instant.ofEpochMilli(time), ZoneOffset.UTC);

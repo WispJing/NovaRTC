@@ -7,22 +7,24 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayOutputStream;
-import java.nio.ByteBuffer;
-import java.util.concurrent.CompletionStage;
-import java.util.concurrent.Flow;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 
-/** 私有薄适配器客户端：禁用时零联网；失败向上抛出，由业务决定降级/删除失败闭锁。 */
+/**
+ * 私有薄适配器客户端：禁用时零联网；失败向上抛出，由业务决定降级/删除失败闭锁。
+ */
 @Component
 @RequiredArgsConstructor
 public class Mem0MemoryClient implements MemoryPort {
@@ -178,7 +180,9 @@ public class Mem0MemoryClient implements MemoryPort {
         private Flow.Subscription subscription;
 
         @Override
-        public CompletionStage<byte[]> getBody() { return body; }
+        public CompletionStage<byte[]> getBody() {
+            return body;
+        }
 
         @Override
         public void onSubscribe(Flow.Subscription value) {
@@ -202,13 +206,19 @@ public class Mem0MemoryClient implements MemoryPort {
         }
 
         @Override
-        public void onError(Throwable error) { body.completeExceptionally(error); }
+        public void onError(Throwable error) {
+            body.completeExceptionally(error);
+        }
 
         @Override
-        public void onComplete() { body.complete(buffer.toByteArray()); }
+        public void onComplete() {
+            body.complete(buffer.toByteArray());
+        }
     }
 
     public static class MemoryException extends RuntimeException {
-        public MemoryException(String message) { super(message); }
+        public MemoryException(String message) {
+            super(message);
+        }
     }
 }

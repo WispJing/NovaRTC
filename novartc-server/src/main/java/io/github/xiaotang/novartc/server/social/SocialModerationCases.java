@@ -17,7 +17,9 @@ import java.util.Set;
 import static io.github.xiaotang.novartc.server.social.constants.SocialModerationConstants.*;
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
 
-/** 工单收件、复核与证据访问。列表不包含私密正文，查证权限必须绑定正在办理的工单。 */
+/**
+ * 工单收件、复核与证据访问。列表不包含私密正文，查证权限必须绑定正在办理的工单。
+ */
 @Service
 @RequiredArgsConstructor
 public class SocialModerationCases {
@@ -25,10 +27,16 @@ public class SocialModerationCases {
     private final SocialPolicy policy;
     private final SocialPage pages;
 
-    public record Evidence(String kind, String reason, String status, String body, List<String> mediaIds, String targetType) {}
+    public record Evidence(String kind, String reason, String status, String body, List<String> mediaIds,
+                           String targetType) {
+    }
+
     public record Ticket(String id, String kind, String reporter, String type, String targetId, String postId,
-                         String author, String status, String handler, String reason, String decision, String after) {}
-    public record Target(String author, String status, String body, String rootId) {}
+                         String author, String status, String handler, String reason, String decision, String after) {
+    }
+
+    public record Target(String author, String status, String body, String rootId) {
+    }
 
     static String reason(String input, int max) {
         String value = input == null ? EMPTY : input.strip();
@@ -48,7 +56,9 @@ public class SocialModerationCases {
         return comment;
     }
 
-    /** 同人同目标重复提交返回现有工单。复核只能引用当前下架决定，不能借此枚举别人的私密内容。 */
+    /**
+     * 同人同目标重复提交返回现有工单。复核只能引用当前下架决定，不能借此枚举别人的私密内容。
+     */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Map<String, String> submit(String userId, Report input, boolean appeal) {
         String type = input.targetType();
@@ -81,7 +91,9 @@ public class SocialModerationCases {
                 Instant.parse((String) row.get(CREATED_AT)).toEpochMilli(), (String) row.get(REPORT_ID)));
     }
 
-    /** 被举报人只看实际下架决定，不返回举报者身份或举报理由。 */
+    /**
+     * 被举报人只看实际下架决定，不返回举报者身份或举报理由。
+     */
     public SocialPage.Page<Map<String, Object>> mine(String userId, String before) {
         String scope = USER_SCOPE.formatted(userId);
         var edge = pages.parse(scope, before);
@@ -94,7 +106,8 @@ public class SocialModerationCases {
     }
 
     public SocialPage.Page<Map<String, Object>> list(String operator, String status, String before) {
-        if (!Set.of(OPEN, PROCESSING, RESOLVED, REJECTED).contains(status)) throw new ApplicationException(INVALID_STATUS);
+        if (!Set.of(OPEN, PROCESSING, RESOLVED, REJECTED).contains(status))
+            throw new ApplicationException(INVALID_STATUS);
         String scope = ADMIN_SCOPE.formatted(operator, status);
         var edge = pages.parse(scope, before);
         return page(scope, moderationMapper.list(status, edge.timestamp(), edge.id()));
@@ -108,7 +121,8 @@ public class SocialModerationCases {
 
     Ticket assigned(String reportId, String operator) {
         Ticket ticket = ticket(reportId);
-        if (!PROCESSING.equals(ticket.status()) || !operator.equals(ticket.handler())) throw new ApplicationException(NOT_ASSIGNED);
+        if (!PROCESSING.equals(ticket.status()) || !operator.equals(ticket.handler()))
+            throw new ApplicationException(NOT_ASSIGNED);
         return ticket;
     }
 

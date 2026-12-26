@@ -11,12 +11,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -149,7 +144,9 @@ public class LocalSessionDispatcher {
                 });
     }
 
-    /** 仅正文任务和 MQ 消费线程调用。先并行提交全部写入，再共用一个超时预算，不等待客户端 ACK。 */
+    /**
+     * 仅正文任务和 MQ 消费线程调用。先并行提交全部写入，再共用一个超时预算，不等待客户端 ACK。
+     */
     public void sendChatBody(Collection<String> users, ChatMessage.MsgBody message) {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(writeTimeoutSeconds);
         var writes = new ArrayList<ChannelFuture>();
@@ -164,11 +161,14 @@ public class LocalSessionDispatcher {
                     || !write.awaitUninterruptibly(deadline - System.nanoTime(), TimeUnit.NANOSECONDS))) {
                 throw new IllegalStateException("正文写入未完成: " + message.getMessageId());
             }
-            if (!write.isSuccess()) throw new IllegalStateException("正文写入失败: " + message.getMessageId(), write.cause());
+            if (!write.isSuccess())
+                throw new IllegalStateException("正文写入失败: " + message.getMessageId(), write.cause());
         }
     }
 
-    /** 同一连接的并发重试复用在途写入；写失败允许重试，成功仅在有限窗口内去重。 */
+    /**
+     * 同一连接的并发重试复用在途写入；写失败允许重试，成功仅在有限窗口内去重。
+     */
     ChannelFuture writeOnce(Channel channel, ChatMessage.MsgBody message) {
         var attribute = channel.attr(chatWrites);
         if (attribute.get() == null) attribute.setIfAbsent(new LinkedHashMap<>());

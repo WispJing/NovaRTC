@@ -5,9 +5,12 @@ import io.github.xiaotang.novartc.server.proto.ChatMessage.MessageType;
 import java.util.List;
 import java.util.Set;
 
-/** Protobuf 之外的聊天协议约定。正文类型以生成的枚举为准，持久化使用枚举名。 */
+/**
+ * Protobuf 之外的聊天协议约定。正文类型以生成的枚举为准，持久化使用枚举名。
+ */
 public final class ChatProtocol {
-    private ChatProtocol() {}
+    private ChatProtocol() {
+    }
 
     public static final String REALTIME_ID_PREFIX = "realtime:v1:";
     public static final String DELIVERY_ID_PREFIX = "delivery:v1:";

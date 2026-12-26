@@ -10,7 +10,9 @@ import org.springframework.stereotype.Component;
 
 import static io.github.xiaotang.novartc.server.social.constants.SocialMediaConstants.*;
 
-/** 先原子变更状态再删除对象。中断时保留 PURGING 记录，下一轮重试。 */
+/**
+ * 先原子变更状态再删除对象。中断时保留 PURGING 记录，下一轮重试。
+ */
 @Component
 @RequiredArgsConstructor
 public class SocialMediaCleanupTask {

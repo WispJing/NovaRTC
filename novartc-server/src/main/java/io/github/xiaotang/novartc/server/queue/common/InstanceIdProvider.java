@@ -9,7 +9,9 @@ import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.UUID;
 
-/** MQ 路由标签和消费组共用同一个稳定、实例间唯一的标识。 */
+/**
+ * MQ 路由标签和消费组共用同一个稳定、实例间唯一的标识。
+ */
 @Component
 public class InstanceIdProvider {
     @Value("${rocketmq.enabled:false}")

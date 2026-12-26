@@ -1,8 +1,11 @@
 package io.github.xiaotang.novartc.server.social.constants;
 
-/** 动态工单的接口、权限、MyBatis 查询、事件和业务提示。 */
+/**
+ * 动态工单的接口、权限、MyBatis 查询、事件和业务提示。
+ */
 public final class SocialModerationConstants {
-    private SocialModerationConstants() {}
+    private SocialModerationConstants() {
+    }
 
     public static final int MAX_REPORT_REASON_LENGTH = 500;
     public static final int MAX_OPERATOR_REASON_LENGTH = 160;

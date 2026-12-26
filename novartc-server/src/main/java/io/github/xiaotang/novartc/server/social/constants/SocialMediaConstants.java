@@ -1,8 +1,11 @@
 package io.github.xiaotang.novartc.server.social.constants;
 
-/** 朋友圈媒体的接口、存储协议、业务状态、MyBatis 查询与提示语。 */
+/**
+ * 朋友圈媒体的接口、存储协议、业务状态、MyBatis 查询与提示语。
+ */
 public final class SocialMediaConstants {
-    private SocialMediaConstants() {}
+    private SocialMediaConstants() {
+    }
 
     public static final int MAX_POST_IMAGES = 9;
     public static final int MAX_PENDING_IMAGES = 90;

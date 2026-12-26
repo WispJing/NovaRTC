@@ -43,7 +43,9 @@ public class HermesAccessService {
     private final ImUserMapper users;
     private final MongoTemplate mongo;
 
-    /** 运行时有效策略；停用、未授权、群不存在均返回 null。 */
+    /**
+     * 运行时有效策略；停用、未授权、群不存在均返回 null。
+     */
     public GroupPolicy policy(String chatId) {
         if (!properties.isEnabled()) return null;
         GroupPolicy configured = properties.getDefaultGroup();
@@ -52,7 +54,9 @@ public class HermesAccessService {
         return result.isEnabled() ? result : null;
     }
 
-    /** 群记录主键不是聊天会话 ID；所有成员查询都使用此前查得的主键。 */
+    /**
+     * 群记录主键不是聊天会话 ID；所有成员查询都使用此前查得的主键。
+     */
     public String groupId(String chatId) {
         ImGroupChat group = group(chatId);
         return group == null ? null : group.getId();
@@ -67,7 +71,9 @@ public class HermesAccessService {
                 .eq(ImGroupMember::getIsDeleted, false)) > 0;
     }
 
-    /** 仅供单次连续校验使用；不得跨发送前后 fence 或其他安全边界复用。 */
+    /**
+     * 仅供单次连续校验使用；不得跨发送前后 fence 或其他安全边界复用。
+     */
     public MembershipCheck membershipCheck(String chatId) {
         return new MembershipCheck(chatId);
     }
@@ -101,12 +107,15 @@ public class HermesAccessService {
         if (!member(chatId, userId)) throw new BusinessException(ResultCode.FORBIDDEN);
     }
 
-    /** 平台管理员可以非群成员；配置委托管理员必须仍是有效群成员。 */
+    /**
+     * 平台管理员可以非群成员；配置委托管理员必须仍是有效群成员。
+     */
     public void requireManager(String chatId, String userId) {
         requireGroup(chatId);
         if (userId == null || userId.isBlank()) throw new BusinessException(ResultCode.UNAUTHORIZED);
         ImUser user = users.selectById(userId);
-        if (user == null || !Boolean.FALSE.equals(user.getIsDeleted())) throw new BusinessException(ResultCode.FORBIDDEN);
+        if (user == null || !Boolean.FALSE.equals(user.getIsDeleted()))
+            throw new BusinessException(ResultCode.FORBIDDEN);
         if (Boolean.TRUE.equals(user.getIsAdmin())) return;
         GroupPolicy configured = properties.getDefaultGroup();
         if (configured == null || configured.getManagerIds() == null || !configured.getManagerIds().contains(userId)) {
@@ -115,7 +124,9 @@ public class HermesAccessService {
         requireMember(chatId, userId);
     }
 
-    /** 群主和群管理员仅可修改总开关；其他字段仍需原有管理权限。 */
+    /**
+     * 群主和群管理员仅可修改总开关；其他字段仍需原有管理权限。
+     */
     public void requirePolicyManager(String chatId, String userId, GroupUpdate request) {
         if (request == null || request.passiveEnabled() != null || request.searchEnabled() != null
                 || request.memoryRead() != null || request.memoryWrite() != null) {
@@ -125,12 +136,15 @@ public class HermesAccessService {
         requireGroup(chatId);
         if (userId == null || userId.isBlank()) throw new BusinessException(ResultCode.UNAUTHORIZED);
         ImUser user = users.selectById(userId);
-        if (user == null || !Boolean.FALSE.equals(user.getIsDeleted())) throw new BusinessException(ResultCode.FORBIDDEN);
+        if (user == null || !Boolean.FALSE.equals(user.getIsDeleted()))
+            throw new BusinessException(ResultCode.FORBIDDEN);
         if (members.isChatManager(chatId, userId)) return;
         requireManager(chatId, userId);
     }
 
-    /** 缺少控制文档时始终是同一个默认版本，不能每次读生成随机值。 */
+    /**
+     * 缺少控制文档时始终是同一个默认版本，不能每次读生成随机值。
+     */
     public String generation(String chatId) {
         Document document = control(chatId);
         return document == null ? "0" : document.getString("generation") == null ? "0" : document.getString("generation");
@@ -141,14 +155,18 @@ public class HermesAccessService {
         return document != null && Boolean.TRUE.equals(document.getBoolean("optout"));
     }
 
-    /** 调用方先持久拒绝再清理 sidecar；恢复时先允许 sidecar 再持久 false。 */
+    /**
+     * 调用方先持久拒绝再清理 sidecar；恢复时先允许 sidecar 再持久 false。
+     */
     public void setOptOut(String chatId, String userId, boolean optout) {
         requireMember(chatId, userId);
         mongo.upsert(Query.query(Criteria.where("_id").is(scope(chatId) + ":" + component(userId))),
                 metadata(chatId).set("userId", userId).set("optout", optout), privacyCollection);
     }
 
-    /** 内部受信任 API；HTTP 调用必须先 requireManager，不能接收浏览器 userId。 */
+    /**
+     * 内部受信任 API；HTTP 调用必须先 requireManager，不能接收浏览器 userId。
+     */
     public void updatePolicy(String chatId, GroupUpdate request) {
         requireGroup(chatId);
         GroupPolicy configured = requireConfigured(chatId);
@@ -174,14 +192,18 @@ public class HermesAccessService {
         mongo.upsert(controlQuery(chatId), metadata(chatId).set("generation", UUID.randomUUID().toString()), controlCollection);
     }
 
-    /** 清空记忆先 blockMemory(true)，删除成功才 false；每次更改同时取消在途任务。 */
+    /**
+     * 清空记忆先 blockMemory(true)，删除成功才 false；每次更改同时取消在途任务。
+     */
     public void blockMemory(String chatId, boolean blocked) {
         requireGroup(chatId);
         mongo.upsert(controlQuery(chatId), metadata(chatId).set("memoryBlocked", blocked)
                 .set("generation", UUID.randomUUID().toString()), controlCollection);
     }
 
-    /** 清空操作带独立 token；旧请求完成不能解除更新请求的屏蔽。 */
+    /**
+     * 清空操作带独立 token；旧请求完成不能解除更新请求的屏蔽。
+     */
     public String beginMemoryClear(String chatId) {
         requireGroup(chatId);
         requireConfigured(chatId);
@@ -196,7 +218,9 @@ public class HermesAccessService {
                 metadata(chatId).set("memoryBlocked", false).set("generation", UUID.randomUUID().toString()), controlCollection);
     }
 
-    /** 无论退出或恢复，跨服务操作未完成之前保持拒绝；完成时按token CAS。 */
+    /**
+     * 无论退出或恢复，跨服务操作未完成之前保持拒绝；完成时按token CAS。
+     */
     public String beginPrivacy(String chatId, String userId) {
         requireMember(chatId, userId);
         requireConfigured(chatId);
@@ -209,7 +233,7 @@ public class HermesAccessService {
 
     public void finishPrivacy(String chatId, String userId, String operation, boolean optout) {
         mongo.updateFirst(Query.query(Criteria.where("_id").is(scope(chatId) + ":" + component(userId))
-                        .and("operation").is(operation)), metadata(chatId).set("optout", optout), privacyCollection);
+                .and("operation").is(operation)), metadata(chatId).set("optout", optout), privacyCollection);
     }
 
     public boolean memoryBlocked(String chatId) {
@@ -217,7 +241,9 @@ public class HermesAccessService {
         return document != null && Boolean.TRUE.equals(document.getBoolean("memoryBlocked"));
     }
 
-    /** 管理展示不依赖全局运行开关，但仍要求有效群；不返回 managerIds。 */
+    /**
+     * 管理展示不依赖全局运行开关，但仍要求有效群；不返回 managerIds。
+     */
     public PolicyView view(String chatId) {
         requireGroup(chatId);
         GroupPolicy configured = requireConfigured(chatId);
@@ -295,5 +321,6 @@ public class HermesAccessService {
 
     public record PolicyView(boolean enabled, boolean passiveEnabled, boolean searchEnabled, boolean memoryRead,
                              boolean memoryWrite, String timeZone, LocalTime quietStart, LocalTime quietEnd,
-                             boolean configuredEnabled, boolean globallyEnabled) { }
+                             boolean configuredEnabled, boolean globallyEnabled) {
+    }
 }

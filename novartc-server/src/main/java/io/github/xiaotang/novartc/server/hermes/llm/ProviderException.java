@@ -1,6 +1,8 @@
 package io.github.xiaotang.novartc.server.hermes.llm;
 
-/** 仅保留错误类别，绝不透传供应商响应、地址、密钥或网络异常 cause。 */
+/**
+ * 仅保留错误类别，绝不透传供应商响应、地址、密钥或网络异常 cause。
+ */
 public final class ProviderException extends RuntimeException {
     public enum Category {
         DISABLED, CONFIGURATION, INVALID_REQUEST, DEADLINE, INTERRUPTED,

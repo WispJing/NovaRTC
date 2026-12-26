@@ -2,19 +2,11 @@ package io.github.xiaotang.novartc.server.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import io.github.xiaotang.novartc.common.exception.ApplicationException;
-import io.github.xiaotang.novartc.server.entity.mysql.ImFriend;
-import io.github.xiaotang.novartc.server.entity.mysql.ImGroupChat;
-import io.github.xiaotang.novartc.server.entity.mysql.ImGroupMember;
-import io.github.xiaotang.novartc.server.entity.mysql.ImSingleChat;
-import io.github.xiaotang.novartc.server.entity.mysql.ImUser;
-import io.github.xiaotang.novartc.server.mapper.ImFriendMapper;
-import io.github.xiaotang.novartc.server.mapper.ImGroupChatMapper;
-import io.github.xiaotang.novartc.server.mapper.ImGroupMemberMapper;
-import io.github.xiaotang.novartc.server.mapper.ImSingleChatMapper;
-import io.github.xiaotang.novartc.server.mapper.ImUserMapper;
 import io.github.xiaotang.novartc.common.util.JacksonUtil;
 import io.github.xiaotang.novartc.common.util.MessageIdUtil;
 import io.github.xiaotang.novartc.server.entity.mongodb.IMMessage;
+import io.github.xiaotang.novartc.server.entity.mysql.*;
+import io.github.xiaotang.novartc.server.mapper.*;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.github.xiaotang.novartc.server.repository.mongodb.IMMessageRepository;
 import io.github.xiaotang.novartc.server.service.ChatSeqService;
@@ -27,11 +19,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.regex.Pattern;
 
 /**
@@ -270,7 +258,9 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
         return message.getMentionAll() || message.getMentionUserIdsCount() > 0 || message.getMentionSpansCount() > 0;
     }
 
-    /** WS 群消息在现有群行锁内完成校验和收件人快照。 */
+    /**
+     * WS 群消息在现有群行锁内完成校验和收件人快照。
+     */
     private ChatMessage.MsgBody resolveMentions(ChatMessage.MsgBody message, String userId) {
         if (!hasMentions(message)) {
             return message;
@@ -372,7 +362,8 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
                 : content.mentionSpans().stream().map(MentionSpanData::toProto).toList();
     }
 
-    private record MentionSpanContent(List<MentionSpanData> mentionSpans) {}
+    private record MentionSpanContent(List<MentionSpanData> mentionSpans) {
+    }
 
     private record MentionSpanData(int start, int length, String userId, boolean all) {
         private static MentionSpanData from(ChatMessage.MentionSpan span) {
@@ -433,7 +424,9 @@ public class MessagePersistenceServiceImpl implements MessagePersistenceService 
         return source;
     }
 
-    /** Hermes 使用保留机器人身份，群映射仍须验证；普通发送另验证实际群成员。 */
+    /**
+     * Hermes 使用保留机器人身份，群映射仍须验证；普通发送另验证实际群成员。
+     */
     private void validateGroup(ChatMessage.MsgBody message, String userId) {
         if (!message.hasGroupChatInfo() || message.hasSingleChatInfo()
                 || StringUtils.isBlank(message.getGroupChatInfo().getChatId())

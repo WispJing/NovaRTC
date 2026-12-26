@@ -1,8 +1,11 @@
 package io.github.xiaotang.novartc.server.social.constants;
 
-/** 个人通知和授权分发共用的查询及稳定协议值。 */
+/**
+ * 个人通知和授权分发共用的查询及稳定协议值。
+ */
 public final class SocialNoticeConstants {
-    private SocialNoticeConstants() {}
+    private SocialNoticeConstants() {
+    }
 
     public static final String VIEWER = "viewer";
     public static final String POST_ID = "postId";

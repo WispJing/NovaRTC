@@ -11,15 +11,20 @@ import java.util.Map;
 
 import static io.github.xiaotang.novartc.server.social.constants.SocialModerationConstants.*;
 
-/** 普通用户只能提交本人可见内容、复核本人内容及查看自己的工单。 */
+/**
+ * 普通用户只能提交本人可见内容、复核本人内容及查看自己的工单。
+ */
 @RestController
 @RequestMapping(REPORT_ROOT)
 @RequiredArgsConstructor
 public class SocialModerationController {
     private final SocialModerationCases cases;
 
-    public record Report(String targetType, String targetId, String reason) {}
-    public record Cursor(String cursor) {}
+    public record Report(String targetType, String targetId, String reason) {
+    }
+
+    public record Cursor(String cursor) {
+    }
 
     @PostMapping(CREATE_PATH)
     public Map<String, String> create(@RequestBody Report input) {

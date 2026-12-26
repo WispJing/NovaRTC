@@ -42,7 +42,9 @@ public class IMConfigProperties {
      * IM 业务线程池优雅关闭等待时间（秒）。
      */
     private int messageWorkerShutdownTimeoutSeconds = 10;
-    /** 关停时等待通知写入通道的时间（毫秒）。 */
+    /**
+     * 关停时等待通知写入通道的时间（毫秒）。
+     */
     private long shutdownFlushMillis = 3000L;
     /**
      * 单实例最大 IM 连接数，0 表示不限制

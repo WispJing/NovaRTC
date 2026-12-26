@@ -8,7 +8,9 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.regex.Pattern;
 
-/** 发送和结果核对共用同一集合内的幂等键；同一发送者跨会话也不能复用客户端 ID。 */
+/**
+ * 发送和结果核对共用同一集合内的幂等键；同一发送者跨会话也不能复用客户端 ID。
+ */
 public final class ClientMessageKey {
     private static final Pattern VALID_ID = Pattern.compile("[A-Za-z0-9_-]{1,128}");
 
