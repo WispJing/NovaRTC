@@ -10,10 +10,9 @@
         <include refid="readable"/> AND p.visibility='FRIENDS' AND NOT EXISTS (
             SELECT 1 FROM im_social_preference m WHERE m.owner_id=#{viewer} AND m.target_id=p.author_id AND m.muted=1)
     </sql>
-    <!-- u 固定为互动者，必须同时与原作者和查看者有关系（含本人）。 -->
+    <!-- 原帖受众由 readable 校验；作者仍可查看符合当前好友关系的历史互动。 -->
     <sql id="actorVisible">
-        p.visibility='FRIENDS'
-        AND (p.author_id=u.id OR EXISTS (SELECT 1 FROM im_social_friend f WHERE f.user_id=p.author_id AND f.friend_id=u.id))
+        (p.author_id=u.id OR EXISTS (SELECT 1 FROM im_social_friend f WHERE f.user_id=p.author_id AND f.friend_id=u.id))
         AND (#{viewer}=u.id OR EXISTS (SELECT 1 FROM im_social_friend f WHERE f.user_id=#{viewer} AND f.friend_id=u.id))
     </sql>
     <sql id="commentVisible">

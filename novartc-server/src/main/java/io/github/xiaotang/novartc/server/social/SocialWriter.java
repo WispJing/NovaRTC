@@ -143,15 +143,18 @@ public class SocialWriter {
         writeMapper.invalidateNotices(postId);
     }
 
-    public void narrow(String viewer, String id, String visibility, Integer version) {
+    public void changeVisibility(String viewer, String id, String visibility, Integer version) {
+        if (!SELF.equals(visibility) && !FRIENDS.equals(visibility)) throw new ApplicationException(BAD_VISIBILITY);
         Post post = lock(id);
         if (!viewer.equals(post.author) || !PUBLISHED.equals(post.status)) throw unavailable();
         if (!Objects.equals(version, post.version))
             throw new ApplicationException(HttpStatus.CONFLICT.value(), VERSION_CONFLICT);
-        if (!SELF.equals(visibility) || !FRIENDS.equals(post.visibility)) throw new ApplicationException(NARROW_ONLY);
-        fanout.refresh(id, INVALIDATE);
-        writeMapper.narrow(id);
-        invalidate(id);
+        if (visibility.equals(post.visibility)) return;
+        // 撤权按旧受众发送，恢复分享按新受众发送。历史通知由读取时的权限过滤。
+        if (SELF.equals(visibility)) fanout.refresh(id, INVALIDATE);
+        else policy.requireWriter(viewer);
+        writeMapper.updateVisibility(new VisibilityChange(id, visibility));
+        if (FRIENDS.equals(visibility)) fanout.refresh(id, FEED);
     }
 
     public void like(String viewer, String id, Boolean liked) {

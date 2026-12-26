@@ -23,7 +23,6 @@ public final class SocialWriteConstants {
     public static final String BAD_VISIBILITY = "暂不支持该可见范围";
     public static final String BAD_CONTENT = "请输入正文或选择至多 " + SocialMediaConstants.MAX_POST_IMAGES + " 张图片";
     public static final String VERSION_CONFLICT = "动态已更新，请刷新";
-    public static final String NARROW_ONLY = "只能收窄为仅自己可见";
     public static final String LIKE_REQUIRED = "请选择点赞状态";
     public static final String COMMENT_REQUIRED = "评论不能为空";
     public static final String BAD_PREFERENCE = "无效的隐私设置";

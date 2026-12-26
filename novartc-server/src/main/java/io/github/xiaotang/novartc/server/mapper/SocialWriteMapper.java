@@ -55,7 +55,10 @@ public interface SocialWriteMapper {
 
     int invalidateNotices(String postId);
 
-    int narrow(String postId);
+    record VisibilityChange(String postId, String visibility) {
+    }
+
+    int updateVisibility(VisibilityChange change);
 
     boolean liked(Reaction reaction);
 

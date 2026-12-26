@@ -78,7 +78,7 @@ public class SocialController {
 
     @PostMapping("/post/visibility")
     public void visibility(@RequestBody Visibility input) {
-        writer.narrow(viewer(), id(input.postId()), input.visibility(), input.version());
+        writer.changeVisibility(viewer(), id(input.postId()), input.visibility(), input.version());
     }
 
     @PostMapping("/like/set")

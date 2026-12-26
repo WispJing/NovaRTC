@@ -33,9 +33,8 @@
     <update id="invalidateNotices">
         UPDATE im_social_notice SET invalid_at=UTC_TIMESTAMP(3) WHERE post_id=#{postId} AND invalid_at IS NULL
     </update>
-    <update id="narrow">
-        <bind name="self" value="@io.github.xiaotang.novartc.server.social.constants.SocialValues@SELF"/>
-        UPDATE im_post SET visibility=#{self}, version=version+1 WHERE id=#{postId}
+    <update id="updateVisibility">
+        UPDATE im_post SET visibility=#{visibility}, version=version+1 WHERE id=#{postId}
     </update>
     <select id="liked" resultType="boolean">
         SELECT EXISTS(SELECT 1 FROM im_post_like WHERE post_id=#{postId} AND user_id=#{viewer} AND active=1)
