@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="social.notice">
+<mapper namespace="io.github.xiaotang.novartc.server.mapper.SocialNoticeMapper">
     <!-- 发布时对当前好友应用静音；删除、撤权仍要送达原视图。 -->
     <select id="postAudience" resultType="io.github.xiaotang.novartc.server.social.SocialFanout$Audience" useCache="false">
         SELECT author_id AS author,visibility FROM im_post WHERE id=#{postId}
@@ -22,9 +22,9 @@
     </select>
 
     <insert id="insertNotice">
-        INSERT INTO im_social_notice(recipient_id,actor_id,kind,post_id,comment_id,event_key,reason)
-        VALUES (#{recipient},#{actor,jdbcType=CHAR},#{kind},#{postId,jdbcType=BIGINT},
-                #{commentId,jdbcType=BIGINT},#{eventKey},#{reason,jdbcType=VARCHAR})
+        INSERT INTO im_social_notice(id,recipient_id,actor_id,kind,post_id,comment_id,event_key,reason)
+        VALUES (#{id},#{recipient},#{actor,jdbcType=CHAR},#{kind},#{postId,jdbcType=CHAR},
+                #{commentId,jdbcType=CHAR},#{eventKey},#{reason,jdbcType=VARCHAR})
         ON DUPLICATE KEY UPDATE invalid_at=NULL
     </insert>
     <select id="commentTargets" resultType="io.github.xiaotang.novartc.server.social.SocialNotices$CommentTargets" useCache="false">
@@ -45,9 +45,9 @@
     <sql id="visible">
         n.recipient_id=#{viewer} AND n.invalid_at IS NULL
         AND (n.post_id IS NULL OR (u.id IS NOT NULL
-            AND (<include refid="social.timeline.readable"/>)
-            AND (<include refid="social.timeline.actorVisible"/>)
-            AND (n.comment_id IS NULL OR (<include refid="social.timeline.commentVisible"/>))))
+            AND (<include refid="io.github.xiaotang.novartc.server.mapper.SocialTimelineMapper.readable"/>)
+            AND (<include refid="io.github.xiaotang.novartc.server.mapper.SocialTimelineMapper.actorVisible"/>)
+            AND (n.comment_id IS NULL OR (<include refid="io.github.xiaotang.novartc.server.mapper.SocialTimelineMapper.commentVisible"/>))))
     </sql>
     <select id="countUnread" resultType="long" useCache="false">
         SELECT COUNT(*) FROM <include refid="noticeSources"/>
@@ -57,8 +57,8 @@
         SELECT n.id,n.kind,n.post_id AS postId,n.comment_id AS commentId,n.read_at AS readAt,
                n.created_at AS createdAt,n.reason,u.id AS actorId,u.username,u.avatar_url AS avatar
         FROM <include refid="noticeSources"/>
-        WHERE <include refid="visible"/> AND n.id &lt; #{edge}
-        ORDER BY n.id DESC LIMIT #{take}
+        WHERE <include refid="visible"/> AND (n.created_at,n.id)&lt;(#{ts},#{edge})
+        ORDER BY n.created_at DESC,n.id DESC LIMIT #{take}
     </select>
     <!-- 收件人、可见性和未读状态在更新时一次校验，不用客户端列表覆盖权限。 -->
     <update id="markRead">

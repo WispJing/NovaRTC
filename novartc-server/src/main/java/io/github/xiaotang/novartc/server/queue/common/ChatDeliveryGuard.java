@@ -19,6 +19,7 @@ import java.util.Set;
 
 import static io.github.xiaotang.novartc.server.social.constants.SocialEventConstants.EVENT_ID_PREFIX;
 import static io.github.xiaotang.novartc.server.social.constants.SocialEventConstants.EVENT_SENDER;
+import static io.github.xiaotang.novartc.server.social.constants.SocialEventConstants.POST_ID_PATTERN;
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.FEED;
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.INVALIDATE;
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.NOTICE;
@@ -73,10 +74,11 @@ public class ChatDeliveryGuard {
                 || !message.getSingleChatInfo().getChatId().isEmpty() || !EVENT_SENDER.equals(message.getSender().getUserId())
                 || event.getEventId().isBlank() || !message.getMessageId().equals(EVENT_ID_PREFIX + event.getEventId())) return Set.of();
         String id = event.getPostId();
+        if (!id.isEmpty() && !POST_ID_PATTERN.matcher(id).matches()) return Set.of();
         boolean allowed = switch (event.getKind()) {
             case INVALIDATE, READ -> id.isEmpty();
-            case FEED -> !id.isEmpty() && socialPolicy.getObject().canReceiveFeed(target, Long.parseLong(id));
-            case NOTICE, REFRESH -> id.isEmpty() || socialPolicy.getObject().canRead(target, Long.parseLong(id));
+            case FEED -> !id.isEmpty() && socialPolicy.getObject().canReceiveFeed(target, id);
+            case NOTICE, REFRESH -> id.isEmpty() || socialPolicy.getObject().canRead(target, id);
             default -> false;
         };
         return allowed ? Set.of(target) : Set.of();

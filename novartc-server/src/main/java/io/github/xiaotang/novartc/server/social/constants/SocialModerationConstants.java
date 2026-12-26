@@ -26,33 +26,11 @@ public final class SocialModerationConstants {
     public static final String PERM_EVIDENCE = "social:case:evidence";
     public static final String PERM_RESTRICT = "social:case:restrict";
 
-    private static final String NS = "io.github.xiaotang.novartc.server.social.SocialModerationQueries.";
-    public static final String RESTRICTED = NS + "restricted";
-    public static final String QUEUE = NS + "queue";
-    public static final String LOCK_POST = NS + "lockPost";
-    public static final String LOCK_COMMENT = NS + "lockComment";
-    public static final String COMMENT_POST = NS + "commentPost";
-    public static final String APPEAL_PARENT = NS + "appealParent";
-    public static final String EXISTING = NS + "existing";
-    public static final String SUBMIT = NS + "submit";
-    public static final String MINE = NS + "mine";
-    public static final String LIST = NS + "list";
-    public static final String LOCK_TICKET = NS + "lockTicket";
-    public static final String ASSIGN = NS + "assign";
-    public static final String EVIDENCE_MEDIA = NS + "evidenceMedia";
-    public static final String DECIDE = NS + "decide";
-    public static final String UPDATE_POST = NS + "updatePost";
-    public static final String FRIENDS_ONLY = NS + "friendsOnly";
-    public static final String UPDATE_COMMENT = NS + "updateComment";
-    public static final String LOCK_USER = NS + "lockUser";
-    public static final String ENABLE = NS + "enable";
-    public static final String DISABLE = NS + "disable";
-    public static final String AUDIT = NS + "audit";
-
     public static final String ID = "id";
     public static final String MEDIA_ID = "mediaId";
     public static final String STATUS = "status";
     public static final String CURSOR = "cursor";
+    public static final String CREATED_AT = "createdAt";
     public static final String USER_ID = "userId";
     public static final String AUTHOR = "author";
     public static final String POST_ID = "postId";
@@ -61,7 +39,6 @@ public final class SocialModerationConstants {
     public static final String TYPE = "type";
     public static final String KIND = "kind";
     public static final String REASON = "reason";
-    public static final String PARENT = "parent";
     public static final String CAN_APPEAL = "canAppeal";
     public static final String HANDLER = "handler";
     public static final String BEFORE = "before";
@@ -97,8 +74,8 @@ public final class SocialModerationConstants {
     public static final String RELEASE_DENIED = "不能退回此工单";
     public static final String CLAIM_DENIED = "不能领取此工单";
     public static final String INVALID_DECISION = "此决定不适用于当前工单或内容状态";
-    public static final String REPORT_REJECTED = "举报工单 %d 未予采纳";
-    public static final String REPORT_RESOLVED = "举报工单 %d 已处理";
+    public static final String REPORT_REJECTED = "举报工单 %s 未予采纳";
+    public static final String REPORT_RESOLVED = "举报工单 %s 已处理";
     public static final String APPROVED = "审核通过";
     public static final String RESTORED = "复核通过，内容已恢复";
     public static final String CONTENT_HIDDEN = "内容已下架";
@@ -112,5 +89,5 @@ public final class SocialModerationConstants {
     public static final String RESTRICT_LABEL = "限制动态发布与互动 %d 分钟";
     public static final String RELEASE_LABEL = "已解除动态禁发";
     public static final String REASON_MESSAGE = "%s：%s";
-    public static final String AUDIT_MESSAGE = "工单 %d %s → %s：%s";
+    public static final String AUDIT_MESSAGE = "工单 %s %s → %s：%s";
 }

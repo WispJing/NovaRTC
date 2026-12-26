@@ -1,16 +1,14 @@
 package io.github.xiaotang.novartc.server.social;
 
 import io.github.xiaotang.novartc.common.exception.ApplicationException;
+import io.github.xiaotang.novartc.common.util.StringUtil;
+import io.github.xiaotang.novartc.server.mapper.SocialModerationMapper;
 import io.github.xiaotang.novartc.server.social.SocialModerationCases.Target;
 import io.github.xiaotang.novartc.server.social.SocialModerationCases.Ticket;
 import lombok.RequiredArgsConstructor;
-import org.apache.ibatis.session.SqlSession;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.Map;
-import java.util.UUID;
 
 import static io.github.xiaotang.novartc.server.social.constants.SocialModerationConstants.*;
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
@@ -19,7 +17,7 @@ import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
 @Service
 @RequiredArgsConstructor
 public class SocialModerationDecisions {
-    private final SqlSession sql;
+    private final SocialModerationMapper moderationMapper;
     private final SocialModerationCases cases;
     private final SocialNotices notices;
     private final SocialFanout fanout;
@@ -41,7 +39,7 @@ public class SocialModerationDecisions {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public void decide(long reportId, String operator, Decision input) {
+    public void decide(String reportId, String operator, Decision input) {
         String reason = SocialModerationCases.reason(input.reason(), MAX_OPERATOR_REASON_LENGTH);
         Ticket ticket = cases.assigned(reportId, operator);
         Target target = cases.lockTarget(ticket.type(), ticket.targetId(), ticket.postId());
@@ -49,8 +47,8 @@ public class SocialModerationDecisions {
         boolean changed = !after.equals(target.status());
         boolean rejected = REJECT.equals(input.action());
         if (changed) apply(ticket, target, after);
-        sql.update(DECIDE, Map.of(ID, reportId, STATUS, rejected ? REJECTED : RESOLVED,
-                ACTION, input.action(), REASON, reason, BEFORE, target.status(), AFTER, after));
+        moderationMapper.decide(reportId, rejected ? REJECTED : RESOLVED,
+                input.action(), reason, target.status(), after);
         audit(operator, ticket, input.action(), target.status(), after, reason);
 
         // 举报者只能看到结案结果；审核员给作者的说明不得透传给举报者。
@@ -71,20 +69,19 @@ public class SocialModerationDecisions {
 
     private void apply(Ticket ticket, Target target, String after) {
         boolean publish = PUBLISHED.equals(after);
-        Map<String, Object> change = Map.of(TARGET_ID, ticket.targetId(), BEFORE, target.status(), AFTER, after);
         if (POST.equals(ticket.type())) {
-            if (sql.update(UPDATE_POST, change) != 1) throw SocialPolicy.unavailable();
+            if (moderationMapper.updatePost(ticket.targetId(), target.status(), after) != 1) throw SocialPolicy.unavailable();
             fanout.refresh(ticket.postId(), publish ? FEED : INVALIDATE);
         } else {
             if (publish) {
                 // 送审后可能发生解除好友、删除根评论或原帖收窄，放行前重新判断。
                 policy.requireReadable(ticket.author(), ticket.postId());
                 if (target.rootId() != null) policy.requireComment(ticket.author(), target.rootId());
-                if (!Boolean.TRUE.equals(sql.selectOne(FRIENDS_ONLY, Map.of(POST_ID, ticket.postId())))) {
+                if (!Boolean.TRUE.equals(moderationMapper.friendsOnly(ticket.postId()))) {
                     throw SocialPolicy.unavailable();
                 }
             }
-            if (sql.update(UPDATE_COMMENT, change) != 1) throw SocialPolicy.unavailable();
+            if (moderationMapper.updateComment(ticket.targetId(), target.status(), after) != 1) throw SocialPolicy.unavailable();
             if (publish && REVIEW.equals(ticket.kind())) notices.comment(ticket.targetId());
             else fanout.refresh(ticket.postId(), publish ? REFRESH : INVALIDATE);
         }
@@ -92,7 +89,7 @@ public class SocialModerationDecisions {
 
     /** 对已确认违规的内容作者禁发；到期自动失效，解除操作须指向原处罚工单。 */
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public void restrict(long reportId, String operator, Restriction input) {
+    public void restrict(String reportId, String operator, Restriction input) {
         if (input.enabled() == null) throw new ApplicationException(INVALID_RESTRICTION);
         String reason = SocialModerationCases.reason(input.reason(), MAX_OPERATOR_REASON_LENGTH);
         Ticket ticket = cases.ticket(reportId);
@@ -107,23 +104,21 @@ public class SocialModerationDecisions {
                 throw new ApplicationException(INVALID_RESTRICTION);
             }
             // 串行化同一作者不同工单的处罚，禁止覆盖另一个工单尚在生效的期限。
-            Map<String, String> author = Map.of(USER_ID, ticket.author());
-            if (sql.selectOne(LOCK_USER, author) == null) throw SocialPolicy.unavailable();
-            if (Boolean.TRUE.equals(sql.selectOne(RESTRICTED, author))) throw new ApplicationException(ALREADY_RESTRICTED);
-            sql.insert(ENABLE, Map.of(USER_ID, ticket.author(), REPORT_ID, reportId, HANDLER, operator,
-                    REASON, reason, MINUTES, input.minutes()));
+            if (moderationMapper.lockUser(ticket.author()) == null) throw SocialPolicy.unavailable();
+            if (moderationMapper.restricted(ticket.author())) throw new ApplicationException(ALREADY_RESTRICTED);
+            moderationMapper.enable(ticket.author(), reportId, operator, reason, input.minutes());
         } else {
-            int count = sql.update(DISABLE, Map.of(USER_ID, ticket.author(), REPORT_ID, reportId, HANDLER, operator, REASON, reason));
+            int count = moderationMapper.disable(ticket.author(), reportId, operator, reason);
             if (count != 1) throw new ApplicationException(NOT_RESTRICTED);
         }
         String label = input.enabled() ? RESTRICT_LABEL.formatted(input.minutes()) : RELEASE_LABEL;
         String message = REASON_MESSAGE.formatted(label, reason);
         audit(operator, ticket, RESTRICT, input.enabled() ? ALLOW_STATE : BLOCK, input.enabled() ? BLOCK : ALLOW_STATE, message);
-        notices.add(ticket.author(), null, MODERATION, null, null, RESTRICT_KEY + UUID.randomUUID(), message);
+        notices.add(ticket.author(), null, MODERATION, null, null, RESTRICT_KEY + StringUtil.uuid32(), message);
     }
 
     private void audit(String operator, Ticket ticket, String action, String before, String after, String reason) {
-        sql.insert(AUDIT, Map.of(HANDLER, operator, ACTION, action, TYPE, ticket.type(), TARGET_ID, Long.toString(ticket.targetId()),
-                REASON, AUDIT_MESSAGE.formatted(ticket.id(), before, after, reason)));
+        moderationMapper.audit(StringUtil.uuid32(), operator, action, ticket.type(), ticket.targetId(),
+                AUDIT_MESSAGE.formatted(ticket.id(), before, after, reason));
     }
 }

@@ -9,26 +9,13 @@ public final class SocialTimelineConstants {
     public static final String UNREAD = "unread";
     public static final String LATEST_POST_ID = "latestPostId";
 
-    private static final String NS = "social.timeline.";
-    public static final String CAN_SEE_PROFILE = NS + "canSeeProfile";
-    public static final String CAN_READ = NS + "canRead";
-    public static final String CAN_RECEIVE_FEED = NS + "canReceiveFeed";
-    public static final String CAN_READ_COMMENT = NS + "canReadComment";
-    public static final String QUERY_FEED = NS + "feed";
-    public static final String QUERY_DETAIL = NS + "detail";
-    public static final String QUERY_LATEST = NS + "latest";
-    public static final String QUERY_MEDIA = NS + "media";
-    public static final String LIKE_PREVIEW = NS + "likePreview";
-    public static final String COMMENT_PREVIEW = NS + "commentPreview";
-    public static final String QUERY_COMMENTS = NS + "comments";
-    public static final String QUERY_LIKES = NS + "likes";
-    public static final String QUERY_PREFERENCES = NS + "preferences";
     public static final String VIEWER = "viewer";
     public static final String OWNER = "owner";
     public static final String ID = "id";
     public static final String IDS = "ids";
     public static final String POST_ID = "postId";
     public static final String PARENT = "parent";
+    public static final String TS = "ts";
     public static final String EDGE = "edge";
     public static final String TAKE = "take";
 

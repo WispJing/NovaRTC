@@ -1,11 +1,13 @@
 package io.github.xiaotang.novartc.server.social;
 
+import io.github.xiaotang.novartc.common.util.StringUtil;
+import io.github.xiaotang.novartc.server.mapper.SocialEventMapper;
+import io.github.xiaotang.novartc.server.mapper.SocialEventMapper.*;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.github.xiaotang.novartc.server.queue.ChatDispatchService;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -18,9 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -39,19 +39,13 @@ import static io.github.xiaotang.novartc.server.social.constants.SocialValues.RE
 @RequiredArgsConstructor
 public class SocialEvents {
     @Value(ENABLED_PROPERTY) private boolean enabled;
-    private final SqlSessionTemplate db;
+    private final SocialEventMapper eventMapper;
     private final PlatformTransactionManager transactionManager;
     private final ChatDispatchService transport;
     private final ScheduledExecutorService workers = Executors.newScheduledThreadPool(4,
             Thread.ofPlatform().daemon().name(WORKER_PREFIX, 0).factory());
     private final Semaphore slots = new Semaphore(4);
 
-    private record Target(String recipient, String kind, Long postId) {}
-    private record NewEvent(String id, Target target) {}
-    private record Enqueue(List<NewEvent> rows, String pending) {}
-    private record Cursor(String id, String recipient, String kind, String state) {}
-    private record Result(Event event, String state, int delay, String pending) {}
-    private record Replay(String id, String pending, String dead) {}
     public record Event(String id, String recipient, String kind, String postId, long version, int attempt) {}
 
     /** 同一事务内合并同用户、同类型、同目标的重复刷新，撤权提示不得携带原对象 ID。 */
@@ -60,8 +54,8 @@ public class SocialEvents {
         if (recipientId == null || recipientId.isBlank() || kind == null || !EVENT_KINDS.contains(kind)) {
             throw new IllegalArgumentException(INVALID_EVENT);
         }
-        Long target = postId == null || postId.isBlank() || INVALIDATE.equals(kind) || READ.equals(kind)
-                ? null : Long.valueOf(postId);
+        String target = postId == null || postId.isBlank() || INVALIDATE.equals(kind) || READ.equals(kind)
+                ? null : SocialPage.id(postId);
         Batch batch = TransactionSynchronizationManager.getSynchronizations().stream()
                 .filter(Batch.class::isInstance).map(Batch.class::cast).findFirst().orElseGet(() -> {
                     Batch created = new Batch();
@@ -83,9 +77,9 @@ public class SocialEvents {
         @Override
         public void beforeCommit(boolean readOnly) {
             if (readOnly) throw new IllegalStateException(READ_ONLY_EVENT);
-            var rows = targets.stream().map(target -> new NewEvent(UUID.randomUUID().toString(), target)).toList();
+            var rows = targets.stream().map(target -> new NewEvent(StringUtil.uuid32(), target)).toList();
             for (int first = 0; first < rows.size(); first += 200) {
-                db.insert(ENQUEUE, new Enqueue(rows.subList(first, Math.min(first + 200, rows.size())), PENDING));
+                eventMapper.enqueue(new Enqueue(rows.subList(first, Math.min(first + 200, rows.size())), PENDING));
             }
         }
 
@@ -131,15 +125,15 @@ public class SocialEvents {
 
     /** MySQL 8 跳过其他实例已锁定的任务。短事务只做领取和版本分配，不跨网络调用持锁。 */
     private Event claim() {
-        Event event = db.selectOne(NEXT_DUE, PENDING);
+        Event event = eventMapper.nextDue(PENDING);
         if (event == null) return null;
         if (event.version() == 0) {
-            String cursor = CURSOR_FORMAT.formatted(event.kind(), event.recipient());
-            db.insert(BUMP_CURSOR, new Cursor(cursor, event.recipient(), event.kind(), CURSOR_STATE));
-            long version = db.selectOne(GET_VERSION, cursor);
+            Cursor cursor = new Cursor(StringUtil.uuid32(), event.recipient(), event.kind(), CURSOR_STATE);
+            eventMapper.bumpCursor(cursor);
+            long version = eventMapper.getVersion(cursor);
             event = new Event(event.id(), event.recipient(), event.kind(), event.postId(), version, event.attempt());
         }
-        db.update(CLAIM, event);
+        eventMapper.claim(event);
         return event;
     }
 
@@ -157,24 +151,24 @@ public class SocialEvents {
         } catch (RuntimeException failure) {
             boolean dead = event.attempt() >= 10;
             int delay = 1 << Math.min(9, event.attempt() - 1);
-            db.update(DEFER, new Result(event, dead ? DEAD_STATE : PENDING, delay, PENDING));
+            eventMapper.defer(new Result(event, dead ? DEAD_STATE : PENDING, delay, PENDING));
             if (dead) log.error(DEAD_LOG, event.id(), failure.getClass().getSimpleName());
             else log.warn(RETRY_LOG, event.id(), event.attempt());
             return;
         }
-        db.update(COMPLETE, new Result(event, SENT_STATE, 0, PENDING));
+        eventMapper.complete(new Result(event, SENT_STATE, 0, PENDING));
     }
 
     /** 仅供授权运维流程调用，保留 ID 和原版本，客户端可对部分交接成功的旧事件去重。 */
     public boolean replay(String eventId) {
-        int count = db.update(REPLAY, new Replay(eventId, PENDING, DEAD_STATE));
+        int count = eventMapper.replay(new Replay(eventId, PENDING, DEAD_STATE));
         if (count > 0) wake();
         return count > 0;
     }
 
     private void archive() {
         try {
-            db.delete(ARCHIVE, SENT_STATE);
+            eventMapper.archive(SENT_STATE);
         } catch (RuntimeException failure) {
             log.warn(ARCHIVE_LOG, failure.getClass().getSimpleName());
         }

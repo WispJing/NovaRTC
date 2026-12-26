@@ -1,13 +1,12 @@
 package io.github.xiaotang.novartc.server.social;
 
 import io.github.xiaotang.novartc.common.exception.ApplicationException;
+import io.github.xiaotang.novartc.server.mapper.SocialTimelineMapper;
 import lombok.RequiredArgsConstructor;
-import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.Arrays;
-import java.util.Map;
 
 import static io.github.xiaotang.novartc.server.social.constants.SocialTimelineConstants.*;
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
@@ -16,7 +15,7 @@ import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
 @Service
 @RequiredArgsConstructor
 public class SocialPolicy {
-    private final SqlSessionTemplate db;
+    private final SocialTimelineMapper timeline;
     private final SocialModeration moderation;
     @Value(ENABLED_PROPERTY) private boolean enabled;
     @Value(ALLOW_USERS) private String allowUsers;
@@ -49,28 +48,23 @@ public class SocialPolicy {
     }
 
     public boolean canSeeProfile(String viewer, String owner) {
-        return enabledFor(viewer) && owner != null && Boolean.TRUE.equals(
-                db.selectOne(CAN_SEE_PROFILE, Map.of(VIEWER, viewer, OWNER, owner)));
+        return enabledFor(viewer) && owner != null && timeline.canSeeProfile(viewer, owner);
     }
 
-    public boolean canRead(String viewer, long postId) {
-        return enabledFor(viewer) && allowed(CAN_READ, viewer, postId);
+    public boolean canRead(String viewer, String postId) {
+        return enabledFor(viewer) && timeline.canRead(viewer, postId);
     }
 
-    public boolean canReceiveFeed(String viewer, long postId) {
-        return enabledFor(viewer) && allowed(CAN_RECEIVE_FEED, viewer, postId);
+    public boolean canReceiveFeed(String viewer, String postId) {
+        return enabledFor(viewer) && timeline.canReceiveFeed(viewer, postId);
     }
 
-    private boolean allowed(String query, String viewer, long id) {
-        return Boolean.TRUE.equals(db.selectOne(query, Map.of(VIEWER, viewer, ID, id)));
-    }
-
-    public void requireReadable(String viewer, long postId) {
+    public void requireReadable(String viewer, String postId) {
         if (!canRead(viewer, postId)) throw unavailable();
     }
 
-    public void requireComment(String viewer, long commentId) {
+    public void requireComment(String viewer, String commentId) {
         requireAccess(viewer);
-        if (!allowed(CAN_READ_COMMENT, viewer, commentId)) throw unavailable();
+        if (!timeline.canReadComment(viewer, commentId)) throw unavailable();
     }
 }

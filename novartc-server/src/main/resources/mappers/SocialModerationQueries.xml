@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="io.github.xiaotang.novartc.server.social.SocialModerationQueries">
+<mapper namespace="io.github.xiaotang.novartc.server.mapper.SocialModerationMapper">
     <!-- 所有状态来自服务端常量，不以请求内容作为 SQL 片段。 -->
     <sql id="states">
         <bind name="published" value="@io.github.xiaotang.novartc.server.social.constants.SocialValues@PUBLISHED"/>
@@ -15,8 +15,8 @@
     </select>
     <insert id="queue">
         <include refid="states"/>
-        INSERT INTO im_social_report (kind,reporter_id,target_type,target_id,post_id,author_id,reason,created_at)
-        SELECT #{kind},#{author},#{type},#{targetId},
+        INSERT INTO im_social_report (id,kind,reporter_id,target_type,target_id,post_id,author_id,reason,created_at)
+        SELECT #{reportId},#{kind},#{author},#{type},#{targetId},
         <choose>
             <when test="type == post">id,author_id,#{reason},UTC_TIMESTAMP(3) FROM im_post</when>
             <otherwise>post_id,author_id,#{reason},UTC_TIMESTAMP(3) FROM im_post_comment</otherwise>
@@ -29,26 +29,26 @@
     <select id="lockComment" resultType="io.github.xiaotang.novartc.server.social.SocialModerationCases$Target" flushCache="true" useCache="false">
         SELECT author_id AS author,status,body,root_id AS rootId FROM im_post_comment WHERE id=#{targetId} AND post_id=#{postId} FOR UPDATE
     </select>
-    <select id="commentPost" resultType="long">
+    <select id="commentPost" resultType="string">
         SELECT post_id FROM im_post_comment WHERE id=#{targetId}
     </select>
-    <select id="appealParent" resultType="long">
+    <select id="appealParent" resultType="string">
         <include refid="states"/>
         SELECT id FROM im_social_report WHERE target_type=#{type} AND target_id=#{targetId} AND author_id=#{userId}
           AND after_status=#{hidden} AND before_status != #{hidden} ORDER BY handled_at DESC,id DESC LIMIT 1
     </select>
-    <select id="existing" resultType="long">
+    <select id="existing" resultType="string">
         SELECT id FROM im_social_report WHERE reporter_id=#{userId} AND kind=#{kind}
-          AND target_type=#{type} AND target_id=#{targetId} AND (active_key=1 OR appeal_of=#{parent,jdbcType=BIGINT}) LIMIT 1
+          AND target_type=#{type} AND target_id=#{targetId} AND (active_key=1 OR appeal_of=#{parent,jdbcType=CHAR}) LIMIT 1
     </select>
-    <insert id="submit" useGeneratedKeys="true" keyProperty="reportId" keyColumn="id">
-        INSERT INTO im_social_report (kind,reporter_id,target_type,target_id,post_id,author_id,reason,appeal_of,created_at)
-        VALUES (#{kind},#{userId},#{type},#{targetId},#{postId},#{author},#{reason},#{parent,jdbcType=BIGINT},UTC_TIMESTAMP(3))
+    <insert id="submit">
+        INSERT INTO im_social_report (id,kind,reporter_id,target_type,target_id,post_id,author_id,reason,appeal_of,created_at)
+        VALUES (#{reportId},#{kind},#{userId},#{type},#{targetId},#{postId},#{author},#{reason},#{parent,jdbcType=CHAR},UTC_TIMESTAMP(3))
     </insert>
     <select id="mine" resultType="map">
         <include refid="states"/>
         <bind name="hiddenLabel" value="@io.github.xiaotang.novartc.server.social.constants.SocialModerationConstants@CONTENT_HIDDEN"/>
-        SELECT CAST(r.id AS CHAR) AS reportId,r.target_type AS targetType,CAST(r.target_id AS CHAR) AS targetId,r.kind,r.status,
+        SELECT r.id AS reportId,r.target_type AS targetType,r.target_id AS targetId,r.kind,r.status,
           CASE WHEN r.reporter_id=#{userId} THEN r.reason ELSE #{hiddenLabel} END AS reason,
           CASE WHEN r.author_id=#{userId} THEN r.decision_reason ELSE r.status END AS decision,
           DATE_FORMAT(r.created_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS createdAt,
@@ -57,15 +57,18 @@
             AND (CASE WHEN r.target_type=#{post} THEN p.status ELSE c.status END)=#{hidden}) AS canAppeal
         FROM im_social_report r JOIN im_post p ON p.id=r.post_id
         LEFT JOIN im_post_comment c ON r.target_type=#{comment} AND c.id=r.target_id
-        WHERE r.id &lt; #{cursor} AND (r.reporter_id=#{userId} OR
+        WHERE (r.created_at &lt; #{createdAt} OR (r.created_at=#{createdAt} AND r.id &lt; #{cursor}))
+          AND (r.reporter_id=#{userId} OR
               (r.author_id=#{userId} AND r.after_status=#{hidden} AND r.before_status != #{hidden}))
-        ORDER BY r.id DESC LIMIT 21
+        ORDER BY r.created_at DESC,r.id DESC LIMIT 21
     </select>
     <select id="list" resultType="map">
-        SELECT CAST(id AS CHAR) AS reportId,kind,target_type AS targetType,status,handler_id AS handlerId,decision,
+        SELECT id AS reportId,kind,target_type AS targetType,status,handler_id AS handlerId,decision,
           DATE_FORMAT(created_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS createdAt,
           DATE_FORMAT(handled_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS handledAt
-        FROM im_social_report WHERE status=#{status} AND id &lt; #{cursor} ORDER BY id DESC LIMIT 21
+        FROM im_social_report WHERE status=#{status}
+          AND (created_at &lt; #{createdAt} OR (created_at=#{createdAt} AND id &lt; #{cursor}))
+        ORDER BY created_at DESC,id DESC LIMIT 21
     </select>
     <select id="lockTicket" resultType="io.github.xiaotang.novartc.server.social.SocialModerationCases$Ticket" flushCache="true" useCache="false">
         SELECT id,kind,reporter_id AS reporter,target_type AS type,target_id AS targetId,post_id AS postId,
@@ -77,7 +80,7 @@
     </update>
     <select id="evidenceMedia" resultType="string">
         <bind name="bound" value="@io.github.xiaotang.novartc.server.social.constants.SocialMediaConstants@BOUND"/>
-        SELECT CAST(id AS CHAR) FROM im_post_media WHERE post_id=#{postId} AND state=#{bound} ORDER BY position
+        SELECT id FROM im_post_media WHERE post_id=#{postId} AND state=#{bound} ORDER BY position
     </select>
     <update id="decide">
         UPDATE im_social_report SET status=#{status},decision=#{action},decision_reason=#{reason},
@@ -112,6 +115,6 @@
     <insert id="audit">
         <bind name="module" value="@io.github.xiaotang.novartc.server.social.constants.SocialModerationConstants@MODULE"/>
         INSERT INTO admin_operate_log(id,operator_user_id,module,action,target_type,target_id,result_msg,created_at,updated_at)
-        VALUES(REPLACE(UUID(),'-',''),#{handler},#{module},#{action},#{type},#{targetId},#{reason},UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))
+        VALUES(#{id},#{handler},#{module},#{action},#{type},#{targetId},#{reason},UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))
     </insert>
 </mapper>

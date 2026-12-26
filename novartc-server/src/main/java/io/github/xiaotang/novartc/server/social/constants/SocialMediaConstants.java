@@ -22,32 +22,9 @@ public final class SocialMediaConstants {
     public static final String COVER = "COVER";
     public static final String PURGING = "PURGING";
 
-    private static final String NS = "io.github.xiaotang.novartc.server.social.SocialMediaQueries.";
-    public static final String LOCK_OWNER = NS + "lockOwner";
-    public static final String COUNT_PENDING = NS + "countPending";
-    public static final String REGISTER = NS + "register";
-    public static final String FINISH_UPLOAD = NS + "finishUpload";
-    public static final String CLAIM = NS + "claim";
-    public static final String LOCK_COVER = NS + "lockCover";
-    public static final String RETIRE_COVER = NS + "retireCover";
-    public static final String CHANGE_COVER = NS + "changeCover";
-    public static final String CREATE_COVER = NS + "createCover";
-    public static final String READ_COVER = NS + "readCover";
-    public static final String READ_MEDIA = NS + "readMedia";
-    public static final String READ_EVIDENCE = NS + "readEvidence";
-    public static final String MARK_EXPIRED = NS + "markExpired";
-    public static final String MARK_DELETED = NS + "markDeleted";
-    public static final String PURGE_BATCH = NS + "purgeBatch";
-    public static final String DELETE_PURGED = NS + "deletePurged";
-
     public static final String ID = "id";
     public static final String OWNER = "ownerId";
     public static final String POST_ID = "postId";
-    public static final String OBJECT_KEY = "objectKey";
-    public static final String THUMB_KEY = "thumbKey";
-    public static final String WIDTH = "width";
-    public static final String HEIGHT = "height";
-    public static final String BYTES = "bytes";
     public static final String STATE = "state";
     public static final String POSITION = "position";
     public static final String RETENTION_DAYS = "retentionDays";

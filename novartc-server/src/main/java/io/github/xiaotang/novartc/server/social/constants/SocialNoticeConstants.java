@@ -4,21 +4,13 @@ package io.github.xiaotang.novartc.server.social.constants;
 public final class SocialNoticeConstants {
     private SocialNoticeConstants() {}
 
-    private static final String NS = "social.notice.";
-    public static final String POST_AUDIENCE = NS + "postAudience";
-    public static final String RECIPIENTS = NS + "recipients";
-    public static final String INSERT_NOTICE = NS + "insertNotice";
-    public static final String COMMENT_TARGETS = NS + "commentTargets";
-    public static final String COUNT_UNREAD = NS + "countUnread";
-    public static final String LIST_NOTICES = NS + "listNotices";
-    public static final String MARK_READ = NS + "markRead";
-
     public static final String VIEWER = "viewer";
     public static final String POST_ID = "postId";
     public static final String COMMENT_ID = "commentId";
     public static final String STATUS = "status";
-    public static final String EDGE = "edge";
-    public static final String TAKE = "take";
+    public static final String TS = SocialTimelineConstants.TS;
+    public static final String EDGE = SocialTimelineConstants.EDGE;
+    public static final String TAKE = SocialTimelineConstants.TAKE;
     public static final String IDS = "ids";
     public static final String COMMENT_KEY = "comment:";
     public static final String CURSOR_SCOPE = ":notices";

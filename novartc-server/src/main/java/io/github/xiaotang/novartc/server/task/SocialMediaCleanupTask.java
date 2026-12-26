@@ -1,15 +1,12 @@
 package io.github.xiaotang.novartc.server.task;
 
 import io.github.xiaotang.novartc.common.job.JobHandler;
+import io.github.xiaotang.novartc.server.mapper.SocialMediaMapper;
 import io.github.xiaotang.novartc.server.social.SocialMediaStorage;
 import lombok.RequiredArgsConstructor;
-import org.apache.ibatis.session.SqlSession;
 import org.redisson.api.RedissonClient;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-
-import java.util.List;
-import java.util.Map;
 
 import static io.github.xiaotang.novartc.server.social.constants.SocialMediaConstants.*;
 
@@ -17,7 +14,7 @@ import static io.github.xiaotang.novartc.server.social.constants.SocialMediaCons
 @Component
 @RequiredArgsConstructor
 public class SocialMediaCleanupTask {
-    private final SqlSession db;
+    private final SocialMediaMapper mediaMapper;
     private final RedissonClient redisson;
     private final SocialMediaStorage storage;
 
@@ -31,15 +28,14 @@ public class SocialMediaCleanupTask {
         if (!lock.tryLock()) return;
         try {
             // 与发布/设置封面的条件更新互斥，发布成功的图片不会因候选查询过时而被误删。
-            db.update(MARK_EXPIRED);
+            mediaMapper.markExpired();
             if (retentionDays > 0) {
-                db.update(MARK_DELETED, Map.of(RETENTION_DAYS, retentionDays));
+                mediaMapper.markDeleted(retentionDays);
             }
-            List<Map<String, Object>> batch = db.selectList(PURGE_BATCH);
-            for (var row : batch) {
-                storage.remove((String) row.get(OBJECT_KEY));
-                storage.remove((String) row.get(THUMB_KEY));
-                db.delete(DELETE_PURGED, Map.of(ID, row.get(ID)));
+            for (var row : mediaMapper.purgeBatch()) {
+                storage.remove(row.objectKey());
+                storage.remove(row.thumbKey());
+                mediaMapper.deletePurged(row.id());
             }
         } finally {
             if (lock.isHeldByCurrentThread()) lock.unlock();

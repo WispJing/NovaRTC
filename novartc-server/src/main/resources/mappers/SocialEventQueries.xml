@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="io.github.xiaotang.novartc.server.social.SocialEventQueries">
+<mapper namespace="io.github.xiaotang.novartc.server.mapper.SocialEventMapper">
     <!-- 只映射交接所需的投影，不映射发件箱表实体。 -->
     <resultMap id="delivery" type="io.github.xiaotang.novartc.server.social.SocialEvents$Event">
         <constructor>
@@ -17,7 +17,7 @@
         INSERT INTO im_social_outbox(event_id, recipient_id, kind, post_id, state, next_retry_at, created_at)
         VALUES
         <foreach collection="rows" item="row" separator=",">
-            (#{row.id}, #{row.target.recipient}, #{row.target.kind}, #{row.target.postId,jdbcType=BIGINT},
+            (#{row.id}, #{row.target.recipient}, #{row.target.kind}, #{row.target.postId,jdbcType=CHAR},
              #{pending}, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
         </foreach>
     </insert>
@@ -36,7 +36,8 @@
     </insert>
 
     <select id="getVersion" resultType="long" useCache="false">
-        SELECT version FROM im_social_outbox WHERE event_id=#{id}
+        SELECT version FROM im_social_outbox
+        WHERE recipient_id=#{recipient} AND kind=#{kind} AND head_key=1 AND state=#{state}
     </select>
 
     <update id="claim">

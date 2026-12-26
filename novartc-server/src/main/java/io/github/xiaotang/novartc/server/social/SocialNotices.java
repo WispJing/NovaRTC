@@ -1,15 +1,15 @@
 package io.github.xiaotang.novartc.server.social;
 
 import io.github.xiaotang.novartc.common.exception.ApplicationException;
+import io.github.xiaotang.novartc.common.util.StringUtil;
+import io.github.xiaotang.novartc.server.mapper.SocialNoticeMapper;
 import lombok.RequiredArgsConstructor;
-import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Map;
 
 import static io.github.xiaotang.novartc.server.social.constants.SocialNoticeConstants.*;
 import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
@@ -18,7 +18,7 @@ import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
 @Service
 @RequiredArgsConstructor
 public class SocialNotices {
-    private final SqlSessionTemplate db;
+    private final SocialNoticeMapper noticeMapper;
     private final SocialReader reader;
     private final SocialPage pages;
     private final SocialEvents events;
@@ -27,22 +27,24 @@ public class SocialNotices {
     public record Notice(String id, String kind, SocialReader.Person actor, String postId, String commentId,
                          boolean read, long createdAt, String reason) {}
 
-    record NewNotice(String recipient, String actor, String kind, Long postId, Long commentId, String eventKey, String reason) {}
-    record CommentTargets(String owner, String writer, long postId, String parent) {}
-    record NoticeView(String id, String kind, String postId, String commentId, LocalDateTime readAt,
-                      LocalDateTime createdAt, String reason, String actorId, String username, String avatar) {}
+    public record NewNotice(String id, String recipient, String actor, String kind, String postId, String commentId,
+                            String eventKey, String reason) {}
+    public record CommentTargets(String owner, String writer, String postId, String parent) {}
+    public record NoticeView(String id, String kind, String postId, String commentId, LocalDateTime readAt,
+                             LocalDateTime createdAt, String reason, String actorId, String username, String avatar) {}
 
     @Transactional
-    public void add(String recipient, String actor, String kind, Long postId, Long commentId, String eventKey, String reason) {
+    public void add(String recipient, String actor, String kind, String postId, String commentId, String eventKey, String reason) {
         if (recipient == null || recipient.equals(actor)) return;
-        int count = db.insert(INSERT_NOTICE, new NewNotice(recipient, actor, kind, postId, commentId, eventKey, reason));
+        int count = noticeMapper.insertNotice(new NewNotice(StringUtil.uuid32(), recipient, actor, kind,
+                postId, commentId, eventKey, reason));
         if (count != 0) events.send(recipient, NOTICE, null);
     }
 
     /** 发布和审核放行共用同一入口，回复原帖作者时仅保留一条提醒。 */
     @Transactional
-    public void comment(long id) {
-        CommentTargets row = db.selectOne(COMMENT_TARGETS, Map.of(COMMENT_ID, id, STATUS, PUBLISHED));
+    public void comment(String id) {
+        CommentTargets row = noticeMapper.commentTargets(id, PUBLISHED);
         if (row == null) throw SocialPolicy.unavailable();
         String key = COMMENT_KEY + id;
         add(row.owner(), row.writer(), COMMENT, row.postId(), id, key, null);
@@ -51,14 +53,15 @@ public class SocialNotices {
     }
 
     public long unread(String viewer) {
-        return db.selectOne(COUNT_UNREAD, Map.of(VIEWER, viewer));
+        return noticeMapper.countUnread(viewer);
     }
 
     public SocialPage.Page<Notice> list(String viewer, String cursor, int limit) {
         String scope = viewer + CURSOR_SCOPE;
-        List<NoticeView> rows = db.selectList(LIST_NOTICES,
-                Map.of(VIEWER, viewer, EDGE, pages.parse(scope, cursor).id(), TAKE, limit + 1));
-        var page = pages.finish(scope, rows, limit, n -> new SocialPage.Boundary(0, Long.parseLong(n.id())));
+        var edge = pages.parse(scope, cursor);
+        List<NoticeView> rows = noticeMapper.listNotices(viewer, edge.timestamp(), edge.id(), limit + 1);
+        var page = pages.finish(scope, rows, limit,
+                n -> new SocialPage.Boundary(n.createdAt().toInstant(ZoneOffset.UTC).toEpochMilli(), n.id()));
         return new SocialPage.Page<>(page.items().stream().map(this::notice).toList(), page.nextCursor(), page.hasMore());
     }
 
@@ -71,7 +74,7 @@ public class SocialNotices {
     @Transactional
     public void read(String viewer, List<String> ids) {
         if (ids == null || ids.isEmpty() || ids.size() > 100) throw new ApplicationException(SELECT_NOTICES);
-        var params = Map.of(VIEWER, viewer, IDS, ids.stream().map(SocialPage::id).distinct().toList());
-        if (db.update(MARK_READ, params) > 0) events.send(viewer, READ, null);
+        List<String> noticeIds = ids.stream().map(SocialPage::id).distinct().toList();
+        if (noticeMapper.markRead(viewer, noticeIds) > 0) events.send(viewer, READ, null);
     }
 }

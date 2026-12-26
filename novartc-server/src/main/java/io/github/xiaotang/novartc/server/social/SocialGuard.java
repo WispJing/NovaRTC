@@ -41,7 +41,7 @@ public class SocialGuard implements HandlerInterceptor {
         return true;
     }
 
-    void interaction(String viewer, long postId) {
+    void interaction(String viewer, String postId) {
         check(INTERACTION_KEY + viewer + KEY_SEPARATOR + postId, Math.max(1, writes / 2));
     }
 

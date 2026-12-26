@@ -1,8 +1,10 @@
 package io.github.xiaotang.novartc.server.social;
 
 import io.github.xiaotang.novartc.common.exception.ApplicationException;
+import io.github.xiaotang.novartc.common.util.StringUtil;
+import io.github.xiaotang.novartc.server.mapper.SocialWriteMapper;
+import io.github.xiaotang.novartc.server.mapper.SocialWriteMapper.*;
 import lombok.RequiredArgsConstructor;
-import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -13,10 +15,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 
 import static io.github.xiaotang.novartc.server.social.SocialPolicy.unavailable;
@@ -29,7 +29,7 @@ import static io.github.xiaotang.novartc.server.social.constants.SocialWriteCons
 @RequiredArgsConstructor
 @Transactional(isolation = Isolation.READ_COMMITTED)
 public class SocialWriter {
-    private final SqlSessionTemplate db;
+    private final SocialWriteMapper writeMapper;
     private final SocialPolicy policy;
     private final SocialGuard guard;
     private final SocialModeration moderation;
@@ -43,13 +43,8 @@ public class SocialWriter {
     public record Published(String postId, String status, Long publishedAt) {}
     public record Commented(String commentId, String status) {}
     public record Post(String author, String visibility, String status, int version) {}
-    public record Prior(long id, String hash, String status, LocalDateTime publishedAt) {}
+    public record Prior(String id, String hash, String status, LocalDateTime publishedAt) {}
     public record Authors(String writer, String parent) {}
-    private record RequestKey(String author, String requestId) {}
-    private record Reaction(long postId, String viewer) {}
-    private record NoticeKey(String recipient, String key) {}
-    private record ThreadKey(long postId, long commentId) {}
-    private record Preference(String viewer, String target, boolean block) {}
 
     private static Long millis(LocalDateTime utc) {
         return utc == null ? null : utc.toInstant(ZoneOffset.UTC).toEpochMilli();
@@ -72,16 +67,11 @@ public class SocialWriter {
     private Prior prior(String author, String key, boolean comment, String hash) {
         if (key == null || !REQUEST_PATTERN.matcher(key).matches()) throw new ApplicationException(BAD_REQUEST_ID);
         // 锁住已有用户行，避免两个并发首发请求都看到空的幂等记录。
-        if (db.selectOne(LOCK_AUTHOR, author) == null) throw unavailable();
-        Prior previous = db.selectOne(comment ? PRIOR_COMMENT : PRIOR_POST, new RequestKey(author, key));
+        if (writeMapper.lockAuthor(author) == null) throw unavailable();
+        RequestKey request = new RequestKey(author, key);
+        Prior previous = comment ? writeMapper.priorComment(request) : writeMapper.priorPost(request);
         if (previous != null && !hash.equals(previous.hash)) throw new ApplicationException(HttpStatus.CONFLICT.value(), REQUEST_CONFLICT);
         return previous;
-    }
-
-    private long create(String statement, Map<String, Object> values) {
-        // 通过 MyBatis 的 useGeneratedKeys 取本次 INSERT 的主键，不再依赖连接级 LAST_INSERT_ID。
-        db.insert(statement, values);
-        return ((Number) values.get(ID)).longValue();
     }
 
     public Published publish(String viewer, Publish input) {
@@ -93,11 +83,11 @@ public class SocialWriter {
         if (ids.size() > MAX_POST_IMAGES || (ids.isEmpty() && body.isBlank())) throw new ApplicationException(BAD_CONTENT);
         String hash = digest(DIGEST_FORMAT.formatted(visibility, ids.stream().map(SocialPage::id).toList(), body));
         Prior previous = prior(viewer, input.clientRequestId, false, hash);
-        if (previous != null) return new Published(Long.toString(previous.id), previous.status, millis(previous.publishedAt));
+        if (previous != null) return new Published(previous.id, previous.status, millis(previous.publishedAt));
         boolean pending = moderation.needsReview(body);
         String status = pending ? PENDING : PUBLISHED;
-        long id = create(CREATE_POST, new HashMap<>(Map.of(AUTHOR, viewer, BODY, body, VISIBILITY, visibility,
-                STATUS, status, REQUEST_ID, input.clientRequestId, HASH, hash)));
+        String id = StringUtil.uuid32();
+        writeMapper.createPost(new NewPost(id, viewer, body, visibility, status, input.clientRequestId, hash));
         media.bind(viewer, id, ids);
         if (pending) {
             moderation.queue(POST, id, viewer);
@@ -105,17 +95,17 @@ public class SocialWriter {
         } else {
             fanout.refresh(id, FEED);
         }
-        Long time = pending ? null : millis(db.selectOne(PUBLISHED_TIME, id));
-        return new Published(Long.toString(id), status, time);
+        Long time = pending ? null : millis(writeMapper.publishedTime(id));
+        return new Published(id, status, time);
     }
 
-    private Post lock(long id) {
-        Post post = db.selectOne(LOCK_POST, id);
+    private Post lock(String id) {
+        Post post = writeMapper.lockPost(id);
         if (post == null) throw unavailable();
         return post;
     }
 
-    private Post interactive(String viewer, long id) {
+    private Post interactive(String viewer, String id) {
         guard.interaction(viewer, id);
         Post post = lock(id);
         policy.requireReadable(viewer, id);
@@ -123,42 +113,42 @@ public class SocialWriter {
         return post;
     }
 
-    public void delete(String viewer, long id) {
+    public void delete(String viewer, String id) {
         Post post = lock(id);
         if (!viewer.equals(post.author)) throw unavailable();
         if (PUBLISHED.equals(post.status)) fanout.refresh(id, INVALIDATE);
         else events.send(viewer, INVALIDATE, null);
-        db.update(DELETE_POST, id);
+        writeMapper.deletePost(id);
         invalidate(id);
     }
 
-    private void invalidate(long postId) {
-        db.update(INVALIDATE_NOTICES, postId);
+    private void invalidate(String postId) {
+        writeMapper.invalidateNotices(postId);
     }
 
-    public void narrow(String viewer, long id, String visibility, Integer version) {
+    public void narrow(String viewer, String id, String visibility, Integer version) {
         Post post = lock(id);
         if (!viewer.equals(post.author) || !PUBLISHED.equals(post.status)) throw unavailable();
         if (!Objects.equals(version, post.version)) throw new ApplicationException(HttpStatus.CONFLICT.value(), VERSION_CONFLICT);
         if (!SELF.equals(visibility) || !FRIENDS.equals(post.visibility)) throw new ApplicationException(NARROW_ONLY);
         fanout.refresh(id, INVALIDATE);
-        db.update(NARROW, id);
+        writeMapper.narrow(id);
         invalidate(id);
     }
 
-    public void like(String viewer, long id, Boolean liked) {
+    public void like(String viewer, String id, Boolean liked) {
         if (liked == null) throw new ApplicationException(LIKE_REQUIRED);
         if (liked) policy.requireInteraction(viewer);
         Post post = interactive(viewer, id);
         String key = LIKE_KEY_FORMAT.formatted(id, viewer);
         Reaction reaction = new Reaction(id, viewer);
         if (liked) {
-            if (Boolean.TRUE.equals(db.selectOne(LIKED, reaction))) return;
-            db.insert(SET_LIKE, reaction);
+            if (writeMapper.liked(reaction)) return;
+            writeMapper.setLike(new NewLike(StringUtil.uuid32(), id, viewer));
             notices.add(post.author, viewer, LIKE, id, null, key, null);
         } else {
-            if (db.update(CANCEL_LIKE, reaction) == 0) return;
-            db.update(INVALIDATE_LIKE, new NoticeKey(post.author, key));
+            if (writeMapper.cancelLike(reaction) == 0) return;
+            writeMapper.invalidateLike(new NoticeKey(post.author, key));
             events.send(post.author, READ, null);
         }
         fanout.interaction(id, viewer, null, REFRESH);
@@ -166,51 +156,49 @@ public class SocialWriter {
 
     public Commented comment(String viewer, Comment input) {
         policy.requireInteraction(viewer);
-        long postId = SocialPage.id(input.postId);
+        String postId = SocialPage.id(input.postId);
         String text = validate(input.body, MAX_COMMENT_LENGTH);
         if (text.isBlank()) throw new ApplicationException(COMMENT_REQUIRED);
-        Long rootId = input.rootId == null || input.rootId.isBlank() ? null : SocialPage.id(input.rootId);
+        String rootId = input.rootId == null || input.rootId.isBlank() ? null : SocialPage.id(input.rootId);
         String hash = digest(DIGEST_FORMAT.formatted(postId, rootId, text));
         Prior previous = prior(viewer, input.clientRequestId, true, hash);
         interactive(viewer, postId);
-        if (previous != null) return new Commented(Long.toString(previous.id), previous.status);
+        if (previous != null) return new Commented(previous.id, previous.status);
         if (rootId != null) {
             policy.requireComment(viewer, rootId);
-            if (db.selectOne(LOCK_ROOT, new ThreadKey(postId, rootId)) == null) throw unavailable();
+            if (writeMapper.lockRoot(new ThreadKey(postId, rootId)) == null) throw unavailable();
         }
         boolean pending = moderation.needsReview(text);
         String state = pending ? PENDING : PUBLISHED;
-        var values = new HashMap<String, Object>(Map.of(POST_ID, postId, AUTHOR, viewer, BODY, text, STATUS, state,
-                REQUEST_ID, input.clientRequestId, HASH, hash));
-        values.put(ROOT_ID, rootId);
-        long id = create(CREATE_COMMENT, values);
+        String id = StringUtil.uuid32();
+        writeMapper.createComment(new NewComment(id, postId, viewer, rootId, text, state, input.clientRequestId, hash));
         if (pending) moderation.queue(COMMENT, id, viewer);
         else notices.comment(id);
-        return new Commented(Long.toString(id), state);
+        return new Commented(id, state);
     }
 
-    public void deleteComment(String viewer, long id) {
-        Long postId = db.selectOne(COMMENT_POST, id);
+    public void deleteComment(String viewer, String id) {
+        String postId = writeMapper.commentPost(id);
         if (postId == null) throw unavailable();
         Post post = lock(postId);
         policy.requireComment(viewer, id);
         ThreadKey thread = new ThreadKey(postId, id);
-        Authors authors = db.selectOne(COMMENT_AUTHORS, thread);
+        Authors authors = writeMapper.commentAuthors(thread);
         if (authors == null || !(viewer.equals(authors.writer) || viewer.equals(post.author))) throw unavailable();
-        db.update(DELETE_COMMENTS, thread);
-        db.update(INVALIDATE_COMMENTS, thread);
+        writeMapper.deleteComments(thread);
+        writeMapper.invalidateComments(thread);
         fanout.interaction(postId, authors.writer, authors.parent, INVALIDATE);
     }
 
     public void preference(String viewer, String target, String kind, Boolean enabled) {
         if (target == null || target.isBlank() || viewer.equalsIgnoreCase(target) || enabled == null) throw unavailable();
         if (!MUTE.equals(kind) && !BLOCK.equals(kind)) throw new ApplicationException(BAD_PREFERENCE);
-        Preference preference = new Preference(viewer, target, BLOCK.equals(kind));
+        boolean block = BLOCK.equals(kind);
         if (enabled) {
-            if (!policy.canSeeProfile(viewer, target) || !target.equals(db.selectOne(TARGET_USER, target))) throw unavailable();
-            db.insert(ENABLE_PREFERENCE, preference);
-        } else if (db.update(DISABLE_PREFERENCE, preference) == 0) return;
+            if (!policy.canSeeProfile(viewer, target) || !target.equals(writeMapper.targetUser(target))) throw unavailable();
+            writeMapper.enablePreference(new NewPreference(StringUtil.uuid32(), viewer, target, block));
+        } else if (writeMapper.disablePreference(new Preference(viewer, target, block)) == 0) return;
         events.send(viewer, INVALIDATE, null);
-        if (preference.block) events.send(target, INVALIDATE, null);
+        if (block) events.send(target, INVALIDATE, null);
     }
 }

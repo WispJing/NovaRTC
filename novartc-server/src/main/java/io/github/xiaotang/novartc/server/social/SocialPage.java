@@ -10,12 +10,15 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
 import java.util.function.Function;
 
 import static io.github.xiaotang.novartc.server.social.constants.SocialTimelineConstants.*;
-import static io.github.xiaotang.novartc.server.social.constants.SocialValues.CURSOR_SECRET;
+import static io.github.xiaotang.novartc.server.social.constants.SocialValues.*;
 
 /** 游标只记录排序边界，签名绑定用户和查询范围，翻页时重新鉴权。 */
 @Component
@@ -29,7 +32,11 @@ public class SocialPage {
     }
 
     public record Page<T>(List<T> items, String nextCursor, boolean hasMore) {}
-    record Boundary(long time, long id) {}
+    public record Boundary(long time, String id) {
+        public LocalDateTime timestamp() {
+            return LocalDateTime.ofInstant(Instant.ofEpochMilli(time), ZoneOffset.UTC);
+        }
+    }
 
     private byte[] sign(String scope, String value) {
         try {
@@ -42,12 +49,14 @@ public class SocialPage {
     }
 
     Boundary parse(String scope, String cursor) {
-        if (cursor == null || cursor.isBlank()) return new Boundary(253402300799999L, Long.MAX_VALUE);
+        if (cursor == null || cursor.isBlank()) return new Boundary(253402300799999L, CURSOR_MAX_ID);
         if (cursor.length() < 100) {
             String[] parts = cursor.split(CURSOR_SPLIT, -1);
             try {
                 if (parts.length == 3 && MessageDigest.isEqual(sign(scope, parts[0] + CURSOR_SEPARATOR + parts[1]), Base64.getUrlDecoder().decode(parts[2]))) {
-                    return new Boundary(Long.parseLong(parts[0]), Long.parseLong(parts[1]));
+                    // 旧版仅按自增 ID 分页的游标时间为 0，不能用作复合排序边界。
+                    long time = Long.parseLong(parts[0]);
+                    if (time > 0 && SOCIAL_ID_PATTERN.matcher(parts[1]).matches()) return new Boundary(time, parts[1]);
                 }
             } catch (IllegalArgumentException ignored) {
                 // 对错误格式及错误签名返回相同响应。
@@ -68,13 +77,8 @@ public class SocialPage {
         return requested == null ? 20 : Math.clamp(requested, 1, 50);
     }
 
-    static long id(String value) {
-        try {
-            long id = Long.parseLong(value);
-            if (id > 0) return id;
-        } catch (NumberFormatException ignored) {
-            // 非法标识与不可见内容一致。
-        }
+    public static String id(String value) {
+        if (value != null && SOCIAL_ID_PATTERN.matcher(value).matches()) return value;
         throw SocialPolicy.unavailable();
     }
 }
