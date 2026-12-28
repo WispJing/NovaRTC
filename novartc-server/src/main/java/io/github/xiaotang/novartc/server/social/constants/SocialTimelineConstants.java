@@ -9,8 +9,6 @@ public final class SocialTimelineConstants {
 
     public static final String ROOT_PATTERN = SocialValues.API_ROOT + "/**";
     public static final String COUNT = "count";
-    public static final String UNREAD = "unread";
-    public static final String LATEST_POST_ID = "latestPostId";
 
     public static final String VIEWER = "viewer";
     public static final String OWNER = "owner";

@@ -2,9 +2,9 @@
 
 # NovaRTC
 
-**A modular real-time instant messaging backend built with Spring Boot, Netty, and Protocol Buffers.**
+**基于 Spring Boot、Netty 和 Protocol Buffers 的模块化即时通讯后端。**
 
-**English** · [简体中文](README.zh-CN.md)
+**简体中文** · [English](README.en.md)
 
 [![Java](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)](https://openjdk.org/projects/jdk/21/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.2.5-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
@@ -14,102 +14,102 @@
 
 </div>
 
-## Overview
+## 项目简介
 
-NovaRTC is a Maven multi-module backend for real-time instant messaging. It combines TCP and WebSocket connectivity, Protocol Buffers messages, REST APIs, contact and chat management, file storage, administration and risk-control APIs, and scheduled-job dispatch.
+NovaRTC 是一个采用 Maven 多模块结构的实时即时通讯后端，集成了 TCP 与 WebSocket 长连接、Protocol Buffers 消息、REST API、联系人与聊天管理、文件存储、后台管理与风控接口，以及定时任务调度能力。
 
-The repository includes the main application, a dedicated Flyway migration runner, a Quartz-based job console, reusable job-executor auto-configuration, local infrastructure definitions, and Kubernetes manifests.
+仓库包含主应用、独立的 Flyway 数据库迁移模块、基于 Quartz 的任务控制台、可复用的任务执行器自动配置、本地基础设施配置，以及 Kubernetes 部署清单。
 
-> **Note:** The included configuration is intended for local development. Replace sample credentials and review exposed ports and security settings before using the project in a shared or production environment.
+> **注意：** 仓库中的配置面向本地开发。在共享环境或生产环境使用前，请更换示例凭据，并检查端口暴露及相关安全配置。
 
-## Table of Contents
+## 目录
 
-- [Features](#features)
-- [Technology Stack](#technology-stack)
-- [Project Structure](#project-structure)
-- [Getting Started](#getting-started)
-- [Default Endpoints](#default-endpoints)
-- [API and Messaging Protocol](#api-and-messaging-protocol)
-- [Development](#development)
-- [Deployment](#deployment)
-- [Contributing](#contributing)
-- [License](#license)
+- [功能特性](#功能特性)
+- [技术栈](#技术栈)
+- [项目结构](#项目结构)
+- [快速开始](#快速开始)
+- [默认访问地址](#默认访问地址)
+- [API 与消息协议](#api-与消息协议)
+- [开发指南](#开发指南)
+- [部署](#部署)
+- [参与贡献](#参与贡献)
+- [许可证](#许可证)
 
-## Features
+## 功能特性
 
-- **Real-time messaging:** one-to-one and group chats, text and media messages, heartbeats, presence updates, read operations, and message recall.
-- **TCP and WebSocket support:** automatic protocol detection on one Netty port, with WebSocket connections available at `/ws`.
-- **Account and social features:** registration, login, logout, contacts, friend requests, direct-chat creation, and avatar updates.
-- **File handling:** authenticated uploads backed by MinIO, with file-type and size restrictions.
-- **Administration and risk control:** user and menu management, online-session administration, chat and audit-log queries, login bans, mutes, blacklists, and login alerts.
-- **Scheduled jobs:** a Thymeleaf management console, in-memory Quartz scheduling, RocketMQ-based dispatch, registered Spring Bean handlers, and execution logs.
-- **Operational support:** Flyway migrations, Actuator health probes, structured logging, Docker Compose dependencies, and sample Kubernetes deployment manifests.
+- **实时消息：** 支持单聊与群聊、文本与媒体消息、心跳、在线状态、已读操作和消息撤回。
+- **TCP 与 WebSocket：** 在同一个 Netty 端口上自动识别协议，WebSocket 连接路径为 `/ws`。
+- **账号与社交：** 提供注册、登录、登出、联系人、好友申请、单聊创建和头像更新等功能。
+- **文件处理：** 提供需要身份认证的文件上传接口，使用 MinIO 存储，并限制文件类型与大小。
+- **后台管理与风控：** 支持用户与菜单管理、在线会话管理、聊天与审计日志查询、登录封禁、禁言、黑名单和登录告警。
+- **定时任务：** 提供 Thymeleaf 管理控制台、Quartz 内存调度、基于 RocketMQ 的任务分发、Spring Bean 处理器注册和执行日志。
+- **运维支持：** 集成 Flyway 数据库迁移、Actuator 健康探针、结构化日志、Docker Compose 依赖环境和 Kubernetes 示例清单。
 
-## Technology Stack
+## 技术栈
 
-| Area | Technologies |
+| 领域 | 技术 |
 | --- | --- |
-| Language and runtime | Java 21 |
-| Application framework | Spring Boot 3.2.5 |
-| Real-time transport | Netty, TCP, WebSocket, Protocol Buffers |
-| Relational data | MySQL 8, MyBatis-Plus, Druid |
-| Document data | MongoDB |
-| Cache and coordination | Redis, Redisson |
-| Asynchronous messaging | RocketMQ |
-| Object storage | MinIO |
-| Scheduling | Quartz, Thymeleaf |
-| Database migrations | Flyway |
-| Observability | Spring Boot Actuator, Log4j2, Elasticsearch, Kibana, Filebeat |
-| Build and deployment | Maven, Docker Compose, Kubernetes |
+| 语言与运行时 | Java 21 |
+| 应用框架 | Spring Boot 3.2.5 |
+| 实时通信 | Netty、TCP、WebSocket、Protocol Buffers |
+| 关系型数据 | MySQL 8、MyBatis-Plus、Druid |
+| 文档数据 | MongoDB |
+| 缓存与协调 | Redis、Redisson |
+| 异步消息 | RocketMQ |
+| 对象存储 | MinIO |
+| 任务调度 | Quartz、Thymeleaf |
+| 数据库迁移 | Flyway |
+| 可观测性 | Spring Boot Actuator、Log4j2、Elasticsearch、Kibana、Filebeat |
+| 构建与部署 | Maven、Docker Compose、Kubernetes |
 
-## Project Structure
+## 项目结构
 
 ```text
 NovaRTC/
-├── novartc-server/        # Main Spring Boot application, REST APIs, and Netty IM server
-├── novartc-common/        # Shared constants, utilities, exceptions, and infrastructure
-├── novartc-flyway/        # Standalone database migration runner and SQL migrations
-├── novartc-job/           # Quartz scheduling platform and Thymeleaf job console
-├── novartc-job-starter/   # Job-handler registration and RocketMQ executor auto-configuration
-├── novartc-generator/     # MyBatis-Plus code generation utilities
-├── docker/                # Local development dependencies and Docker Compose file
-├── k8s/                   # Kubernetes manifests and local deployment scripts
-└── docs/                  # Additional design and implementation documents
+├── novartc-server/        # Spring Boot 主应用、REST API 与 Netty IM 服务
+├── novartc-common/        # 公共常量、工具、异常与基础设施代码
+├── novartc-flyway/        # 独立数据库迁移启动模块与 SQL 脚本
+├── novartc-job/           # Quartz 调度平台与 Thymeleaf 任务控制台
+├── novartc-job-starter/   # 任务处理器注册与 RocketMQ 执行器自动配置
+├── novartc-generator/     # MyBatis-Plus 代码生成工具
+├── docker/                # 本地开发依赖与 Docker Compose 配置
+├── k8s/                   # Kubernetes 清单与本地部署脚本
+└── docs/                  # 其他设计与实现文档
 ```
 
-The main application entry point is [`NovaRtcApplication.java`](novartc-server/src/main/java/io/github/xiaotang/novartc/server/NovaRtcApplication.java).
+主应用入口为 [`NovaRtcApplication.java`](novartc-server/src/main/java/io/github/xiaotang/novartc/server/NovaRtcApplication.java)。
 
-## Getting Started
+## 快速开始
 
-### Prerequisites
+### 环境要求
 
-- JDK 21 (`JAVA_HOME` must point to a JDK, not a JRE)
-- Maven 3.9 or later
-- Docker with Docker Compose, if you use the provided local infrastructure
-- MySQL 8, Redis, MongoDB, RocketMQ, and MinIO, either through Docker or your own installations
+- JDK 21（`JAVA_HOME` 必须指向 JDK，而不是 JRE）
+- Maven 3.9 或更高版本
+- 如果使用仓库提供的本地基础设施，需要安装 Docker 和 Docker Compose
+- MySQL 8、Redis、MongoDB、RocketMQ 和 MinIO，可通过 Docker 或已有实例提供
 
-### 1. Clone the repository
+### 1. 克隆仓库
 
 ```bash
 git clone https://github.com/WispJing/NovaRTC.git
 cd NovaRTC
 ```
 
-### 2. Start local dependencies
+### 2. 启动本地依赖
 
-Compose uses the official MySQL 8.4 LTS image. Before upgrading an existing MySQL 8.0 instance, back up your data and check for accounts using `mysql_native_password`, which is disabled by default in 8.4. Start the infrastructure from the repository root:
+Compose 直接使用 MySQL 8.4 LTS 官方镜像。若已有 MySQL 8.0 数据，请在升级前备份并检查[账号兼容性](docker/mysql/readme.md)。在仓库根目录启动基础设施：
 
 ```bash
 docker compose -f docker/docker-compose.yml up -d
 ```
 
-This starts MySQL, Redis, MongoDB, RocketMQ and its dashboard, MinIO, Elasticsearch, Kibana, and Filebeat.
+上述命令会启动 MySQL、Redis、MongoDB、RocketMQ 及其控制台、MinIO、Elasticsearch、Kibana 和 Filebeat。
 
-If you already run these dependencies, skip this step and update the application configuration with your own addresses and credentials. See [docker/readme.md](docker/readme.md) for common Compose commands.
+如果已有这些依赖，可以跳过此步骤，并在应用配置中填写实际地址和凭据。常用 Compose 命令请参阅 [docker/readme.md](docker/readme.md)。
 
-### 3. Create the database
+### 3. 创建数据库
 
-Connect to MySQL and create the database expected by the default configuration:
+连接 MySQL，创建默认配置所需的数据库：
 
 ```sql
 CREATE DATABASE IF NOT EXISTS novartc
@@ -117,21 +117,21 @@ CREATE DATABASE IF NOT EXISTS novartc
     COLLATE utf8mb4_0900_ai_ci;
 ```
 
-### 4. Review the configuration
+### 4. 检查配置
 
-The default Spring profile is `dev`. Review these files before starting the applications:
+默认启用的 Spring Profile 为 `dev`。启动应用前，请检查以下文件：
 
 - [`novartc-server/src/main/resources/application-dev.yml`](novartc-server/src/main/resources/application-dev.yml)
 - [`novartc-flyway/src/main/resources/application-dev.yml`](novartc-flyway/src/main/resources/application-dev.yml)
 - [`novartc-job/src/main/resources/application-dev.yml`](novartc-job/src/main/resources/application-dev.yml)
 
-The defaults expect MySQL on `localhost:3307`, Redis on `localhost:6379`, MongoDB on `localhost:27017`, RocketMQ on `localhost:9876`, and MinIO on `localhost:9000`.
+默认配置分别连接 `localhost:3307` 上的 MySQL、`localhost:6379` 上的 Redis、`localhost:27017` 上的 MongoDB、`localhost:9876` 上的 RocketMQ，以及 `localhost:9000` 上的 MinIO。
 
-Use external Spring Boot configuration for other environments, and do not commit real credentials or secrets.
+其他环境请使用 Spring Boot 外部化配置，不要提交真实凭据或密钥。
 
-### 5. Run database migrations
+### 5. 执行数据库迁移
 
-Run the dedicated migration module from its own directory:
+进入独立的迁移模块目录后执行：
 
 ```bash
 cd novartc-flyway
@@ -139,125 +139,125 @@ mvn spring-boot:run
 cd ..
 ```
 
-The process applies the versioned migrations and development seed data, then exits. Schema changes must be added as new scripts under `novartc-flyway/src/main/resources/db/migration/`; do not modify migrations that have already been applied.
+该进程会应用版本化迁移和开发环境种子数据，完成后自动退出。数据库结构变更必须新增到 `novartc-flyway/src/main/resources/db/migration/` 目录，不要修改已经执行过的迁移脚本。
 
-### 6. Start the applications
+### 6. 启动应用
 
-Start the main backend from the repository root:
+在仓库根目录启动主后端：
 
 ```bash
 mvn -pl novartc-server -am spring-boot:run
 ```
 
-Optionally, start the job platform in a separate terminal:
+如有需要，在另一个终端启动任务调度平台：
 
 ```bash
 mvn -pl novartc-job -am spring-boot:run
 ```
 
-> **Important:** `novartc-job` uses in-memory Quartz scheduling and must run as a single instance.
+> **重要：** `novartc-job` 使用 Quartz 内存调度，只能以单实例方式部署。
 
-Verify the main application after it starts:
+主应用启动后，可以通过以下命令检查就绪状态：
 
 ```bash
 curl http://localhost:7000/actuator/health/readiness
 ```
 
-## Default Endpoints
+## 默认访问地址
 
-| Service | Address |
+| 服务 | 地址 |
 | --- | --- |
 | REST API | `http://localhost:7000/api` |
-| IM over TCP | `localhost:9688` |
-| IM over WebSocket | `ws://localhost:9688/ws` |
-| Job console | `http://localhost:7010/` |
-| Actuator health | `http://localhost:7000/actuator/health` |
-| Readiness probe | `http://localhost:7000/actuator/health/readiness` |
-| Liveness probe | `http://localhost:7000/actuator/health/liveness` |
-| RocketMQ dashboard | `http://localhost:8082/` |
-| MinIO console | `http://localhost:6001/` |
+| TCP IM 连接 | `localhost:9688` |
+| WebSocket IM 连接 | `ws://localhost:9688/ws` |
+| 任务控制台 | `http://localhost:7010/` |
+| Actuator 健康检查 | `http://localhost:7000/actuator/health` |
+| 就绪探针 | `http://localhost:7000/actuator/health/readiness` |
+| 存活探针 | `http://localhost:7000/actuator/health/liveness` |
+| RocketMQ 控制台 | `http://localhost:8082/` |
+| MinIO 控制台 | `http://localhost:6001/` |
 | Kibana | `http://localhost:5601/` |
 
-Infrastructure dashboards are available only when their corresponding Docker services are running.
+基础设施控制台仅在对应的 Docker 服务运行时可用。
 
-## API and Messaging Protocol
+## API 与消息协议
 
-### REST APIs
+### REST API
 
-| Area | Base path | Examples |
+| 功能 | 基础路径 | 示例 |
 | --- | --- | --- |
-| Authentication | `/api` | `/register`, `/login`, `/logout` |
-| Contacts | `/api/contact` | Contact lists, direct chats, friend requests |
-| Chats | `/api/chat` | Chat lists, history, read operations, recall |
-| Users | `/api/user` | Avatar updates |
-| Files | `/api/file` | Authenticated file uploads |
-| Administration | `/admin` | Authentication, users, online sessions, chats, logs, and risk control |
+| 身份认证 | `/api` | `/register`、`/login`、`/logout` |
+| 联系人 | `/api/contact` | 联系人列表、单聊、好友申请 |
+| 聊天 | `/api/chat` | 会话列表、历史消息、已读操作、消息撤回 |
+| 用户 | `/api/user` | 头像更新 |
+| 文件 | `/api/file` | 需要认证的文件上传 |
+| 后台管理 | `/admin` | 认证、用户、在线会话、聊天、日志与风控 |
 
-Most `/api/**` endpoints require token authentication. Refer to the classes under [`controller`](novartc-server/src/main/java/io/github/xiaotang/novartc/server/controller) and [`admin/controller`](novartc-server/src/main/java/io/github/xiaotang/novartc/server/admin/controller) for request and response types.
+大多数 `/api/**` 接口需要 Token 认证。具体请求与响应类型请参阅 [`controller`](novartc-server/src/main/java/io/github/xiaotang/novartc/server/controller) 和 [`admin/controller`](novartc-server/src/main/java/io/github/xiaotang/novartc/server/admin/controller) 下的类。
 
-### IM protocol
+### IM 协议
 
-- TCP and WebSocket clients use the message contract in [`ChatMessage.proto`](novartc-server/src/main/proto/ChatMessage.proto).
-- WebSocket clients connect to `ws://localhost:9688/ws`.
-- The Netty listener detects TCP and HTTP/WebSocket traffic on the configured IM port.
-- Protobuf Java sources are generated automatically during Maven compilation; a separate local `protoc` installation is not required.
+- TCP 和 WebSocket 客户端统一使用 [`ChatMessage.proto`](novartc-server/src/main/proto/ChatMessage.proto) 中定义的消息协议。
+- WebSocket 客户端连接 `ws://localhost:9688/ws`。
+- Netty 监听器会在配置的 IM 端口上识别 TCP 和 HTTP/WebSocket 流量。
+- Maven 编译时会自动生成 Protobuf Java 源码，无需单独安装本地 `protoc`。
 
-See the [Protobuf generation guide](novartc-server/src/main/proto/protobuf.md) for details.
+详情请参阅 [Protobuf 代码生成指南](novartc-server/src/main/proto/protobuf.md)。
 
-## Development
+## 开发指南
 
-### Common Maven commands
+### 常用 Maven 命令
 
 ```bash
-# Compile all modules
+# 编译所有模块
 mvn clean compile
 
-# Compile the backend and its required modules
+# 编译后端及其依赖模块
 mvn -pl novartc-server -am compile
 
-# Run tests across all modules
+# 运行所有模块的测试
 mvn test -DskipTests=false
 ```
 
-Tests are skipped by default in the parent POM, so use `-DskipTests=false` when running them explicitly.
+父 POM 默认跳过测试，因此显式运行测试时需要添加 `-DskipTests=false`。
 
-### Code generation
+### 代码生成
 
-Run the MyBatis-Plus generator with:
+运行 MyBatis-Plus 代码生成器：
 
 ```bash
 mvn -pl novartc-generator compile exec:java -Dexec.mainClass=io.github.xiaotang.novartc.generator.CodeGenerator
 ```
 
-Generated output targets `novartc-server` by default. Use `-Dgen.module=<module>` and `-Dgen.parent=<parent package>` to select another target. Configure the generator's `addInclude` selection before generating code for a specific table.
+生成结果默认输出到 `novartc-server`。可通过 `-Dgen.module=<模块>` 和 `-Dgen.parent=<父包名>` 指定其他目标。为特定表生成代码前，请先配置生成器中的 `addInclude` 选项。
 
-### Development conventions
+### 开发约定
 
-- Use Java 21, UTF-8, and four-space indentation.
-- Keep service interfaces in `service`, implementations in `service/impl`, and MyBatis XML files under `src/main/resources/mappers`.
-- Add database changes through new Flyway migrations; regenerate mapping code for new tables and mapping-affecting column changes.
-- Use UTC explicitly for backend time handling, persistence, serialization, scheduled jobs, and logs.
-- Name test classes `*Test` and place them beside the module they cover.
+- 使用 Java 21、UTF-8 和四空格缩进。
+- Service 接口放在 `service` 包，实现类放在 `service/impl` 包，MyBatis XML 文件放在 `src/main/resources/mappers`。
+- 数据库结构变更必须通过新的 Flyway 迁移完成；新增表或修改影响映射的字段后，需要重新生成映射代码。
+- 后端时间处理、持久化、序列化、定时任务和日志必须显式使用 UTC。
+- 测试类使用 `*Test` 命名，并放在对应模块的测试目录中。
 
-## Deployment
+## 部署
 
-- [Local Docker dependency guide](docker/readme.md)
-- [Kubernetes deployment guide](k8s/novartc-server/README.md)
+- [本地 Docker 依赖说明](docker/readme.md)
+- [Kubernetes 部署说明](k8s/novartc-server/README.md)
 
-The Kubernetes manifests currently target a local Docker Desktop Kubernetes cluster and reuse infrastructure running on the host. Before adapting them for production, externalize secrets, replace sample credentials, configure TLS and access control, and plan high availability for MySQL, Redis, MongoDB, RocketMQ, and MinIO.
+当前 Kubernetes 清单面向 Docker Desktop 本地 Kubernetes 集群，并复用宿主机上的基础设施。改造为生产部署前，请将密钥外部化、替换示例凭据、配置 TLS 与访问控制，并规划 MySQL、Redis、MongoDB、RocketMQ 和 MinIO 的高可用方案。
 
-## Contributing
+## 参与贡献
 
-Contributions are welcome. To propose a change:
+欢迎提交贡献。建议按以下流程进行：
 
-1. Fork the repository and create a focused feature branch.
-2. Follow the existing module structure and coding conventions.
-3. Add or update tests and documentation where appropriate.
-4. Run the relevant checks and include any configuration or schema impact in your pull request.
-5. Open a pull request with a clear summary of the behavior changes and verification status.
+1. Fork 仓库，并创建职责单一的功能分支。
+2. 遵循现有模块结构和编码规范。
+3. 根据需要补充或更新测试与文档。
+4. 运行相关检查，并在 Pull Request 中说明配置或数据库结构影响。
+5. 提交 Pull Request，清楚描述行为变更和验证情况。
 
-For bugs or feature requests, use [GitHub Issues](https://github.com/WispJing/NovaRTC/issues).
+如需报告问题或提出功能建议，请使用 [GitHub Issues](https://github.com/WispJing/NovaRTC/issues)。
 
-## License
+## 许可证
 
-NovaRTC is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). This includes source-availability obligations for modified versions offered to users over a network. See the license file for the complete terms.
+本项目采用 [GNU Affero 通用公共许可证 v3.0](LICENSE)（AGPL-3.0）授权。对于通过网络向用户提供服务的修改版本，该许可证也规定了相应的源代码提供义务。完整条款请参阅许可证文件。
