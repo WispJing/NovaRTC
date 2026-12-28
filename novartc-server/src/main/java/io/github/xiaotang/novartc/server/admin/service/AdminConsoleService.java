@@ -7,7 +7,6 @@ import io.github.xiaotang.novartc.common.enums.SessionSource;
 import io.github.xiaotang.novartc.common.exception.ApplicationException;
 import io.github.xiaotang.novartc.common.exception.BusinessException;
 import io.github.xiaotang.novartc.common.result.ResultCode;
-import io.github.xiaotang.novartc.common.util.StringUtil;
 import io.github.xiaotang.novartc.server.admin.vo.AdminSessionVO;
 import io.github.xiaotang.novartc.server.admin.vo.AdminUserMenuVO;
 import io.github.xiaotang.novartc.server.admin.vo.AdminUserVO;
@@ -48,7 +47,6 @@ public class AdminConsoleService {
     private final AdminAuthService adminAuthService;
     private final AdminPermissionService adminPermissionService;
     private final StringRedisTemplate redisTemplate;
-    private final UserRelationCacheService userRelationCacheService;
     private final FriendRequestNotificationService friendRequestNotificationService;
     private final MinioUrlResolver minioUrlResolver;
 
@@ -261,31 +259,12 @@ public class AdminConsoleService {
         entity.setHandlerId(currentUserId);
         imFriendRequestService.updateById(entity);
         if (targetStatus == FriendRequestStatus.ACCEPTED) {
-            createFriendRelation(entity.getRequesterId(), entity.getReceiverId(), entity.getId());
-            createFriendRelation(entity.getReceiverId(), entity.getRequesterId(), entity.getId());
+            imFriendService.establishPair(entity.getRequesterId(), entity.getReceiverId(), entity.getId());
             imSingleChatService.createOrGet(entity.getRequesterId(), entity.getReceiverId());
-            userRelationCacheService.rebuildUserRelationsCachesAfterCommit(List.of(entity.getRequesterId(), entity.getReceiverId()));
         }
         ImFriendRequest latest = imFriendRequestService.getById(requestId);
         friendRequestNotificationService.notifyUpdated(latest);
         return toFriendRequestVO(latest);
-    }
-
-    private void createFriendRelation(String userId, String friendId, String requestId) {
-        long exists = imFriendService.count(new LambdaQueryWrapper<ImFriend>()
-                .eq(ImFriend::getIsDeleted, false)
-                .eq(ImFriend::getUserId, userId)
-                .eq(ImFriend::getFriendId, friendId));
-        if (exists > 0) {
-            return;
-        }
-        ImFriend friend = new ImFriend();
-        friend.setId(StringUtil.uuid32());
-        friend.setUserId(userId);
-        friend.setFriendId(friendId);
-        friend.setSourceRequestId(requestId);
-        friend.setIsDeleted(false);
-        imFriendService.save(friend);
     }
 
     private List<ChatInfoVO> listAllChats() {

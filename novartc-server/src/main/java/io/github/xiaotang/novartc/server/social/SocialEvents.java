@@ -19,6 +19,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
@@ -78,13 +81,36 @@ public class SocialEvents {
         @Override
         public void beforeCommit(boolean readOnly) {
             if (readOnly) throw new IllegalStateException(READ_ONLY_EVENT);
-            var rows = targets.stream().map(target -> new NewEvent(StringUtil.uuid32(), target)).toList();
+            // 所有事务按相同顺序锁定栏目水位，避免交叉通知互锁。
+            var rows = targets.stream().sorted(Comparator.comparing(Target::recipient).thenComparing(Target::kind)).toList();
             for (int first = 0; first < rows.size(); first += MESSAGE_SIZE) {
-                var part = rows.subList(first, Math.min(first + MESSAGE_SIZE, rows.size()));
+                var part = allocate(rows.subList(first, Math.min(first + MESSAGE_SIZE, rows.size())));
                 eventMapper.enqueue(new Enqueue(part, waitingState()));
                 submit(part.stream().map(NewEvent::id).toList());
             }
         }
+    }
+
+    private record Scope(String recipient, String kind) {
+    }
+
+    // 业务提交即能通过 /sync 看到变更，不依赖 MQ 交接时机。每条目标占一个版本，按批末水位倒推。
+    private List<NewEvent> allocate(List<Target> targets) {
+        var allocation = new Allocation(targets.stream()
+                .map(t -> new Cursor(StringUtil.uuid32(), t.recipient(), t.kind())).toList(), CURSOR_STATE);
+        eventMapper.bumpCursors(allocation);
+        var versions = new HashMap<Scope, Long>();
+        for (var head : eventMapper.allocated(allocation)) {
+            versions.put(new Scope(head.recipient(), head.kind()), head.version());
+        }
+        var rows = new ArrayList<NewEvent>(targets.size());
+        for (var target : targets.reversed()) {
+            var scope = new Scope(target.recipient(), target.kind());
+            long version = versions.get(scope);
+            versions.put(scope, version - 1);
+            rows.add(new NewEvent(StringUtil.uuid32(), target, version));
+        }
+        return rows.reversed();
     }
 
     private String waitingState() {
@@ -166,9 +192,8 @@ public class SocialEvents {
         if (event == null) return null;
         if (event.attempt() == 0) throw new IllegalStateException(BUSY);
         if (event.version() == 0) {
-            Cursor cursor = new Cursor(StringUtil.uuid32(), event.recipient(), event.kind(), CURSOR_STATE);
-            eventMapper.bumpCursor(cursor);
-            long version = eventMapper.getVersion(cursor);
+            // 仅旧版未分配水位的存量事件走此分支。
+            long version = allocate(List.of(new Target(event.recipient(), event.kind(), event.postId()))).getFirst().version();
             event = new Event(event.id(), event.recipient(), event.kind(), event.postId(), version, event.attempt());
         }
         eventMapper.claim(event);

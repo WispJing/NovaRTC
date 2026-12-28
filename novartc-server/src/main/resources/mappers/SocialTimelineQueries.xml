@@ -70,9 +70,19 @@
     <select id="detail" resultType="io.github.xiaotang.novartc.server.social.SocialReader$Row" useCache="false">
         <include refid="posts"/> WHERE p.id=#{id} AND <include refid="readable"/>
     </select>
-    <select id="latest" resultType="string" useCache="false">
-        SELECT p.id FROM im_post p WHERE p.author_id!=#{viewer} AND <include refid="inFeed"/>
+    <!-- 已查看边界和最新边界都只查当前仍可见的记录，不允许任意 ID 探测私密内容。 -->
+    <select id="feedPosition" resultType="io.github.xiaotang.novartc.server.social.SocialSync$Position" useCache="false">
+        SELECT p.id,p.published_at AS positionTime FROM im_post p
+        WHERE p.author_id!=#{viewer} AND <include refid="inFeed"/>
+        <if test="id != null">AND p.id=#{id}</if>
         ORDER BY p.published_at DESC,p.id DESC LIMIT 1
+    </select>
+    <select id="noticePosition" resultType="io.github.xiaotang.novartc.server.social.SocialSync$Position" useCache="false">
+        SELECT n.id,n.created_at AS positionTime
+        FROM <include refid="io.github.xiaotang.novartc.server.mapper.SocialNoticeMapper.noticeSources"/>
+        WHERE <include refid="io.github.xiaotang.novartc.server.mapper.SocialNoticeMapper.visible"/>
+        <if test="id != null">AND n.id=#{id}</if>
+        ORDER BY n.created_at DESC,n.id DESC LIMIT 1
     </select>
     <sql id="postIds">
         <foreach collection="ids" item="postId" open="(" close=")" separator=",">#{postId}</foreach>

@@ -39,6 +39,7 @@ public class SocialWriter {
     private final SocialNotices notices;
     private final SocialFanout fanout;
     private final SocialEvents events;
+    private final SocialRelationChanges relations;
 
     public record Publish(String clientRequestId, String body, List<String> mediaIds, String visibility) {
     }
@@ -221,7 +222,7 @@ public class SocialWriter {
                 throw unavailable();
             writeMapper.enablePreference(new NewPreference(StringUtil.uuid32(), viewer, target, block));
         } else if (writeMapper.disablePreference(new Preference(viewer, target, block)) == 0) return;
-        events.send(viewer, INVALIDATE, null);
-        if (block) events.send(target, INVALIDATE, null);
+        if (block) relations.changed(viewer, target);
+        else events.send(viewer, INVALIDATE, null);
     }
 }

@@ -14,11 +14,11 @@
     </resultMap>
 
     <insert id="enqueue">
-        INSERT INTO im_social_outbox(event_id, recipient_id, kind, post_id, state, next_retry_at, created_at)
+        INSERT INTO im_social_outbox(event_id, recipient_id, kind, post_id, version, state, next_retry_at, created_at)
         VALUES
         <foreach collection="rows" item="row" separator=",">
             (#{row.id}, #{row.target.recipient}, #{row.target.kind}, #{row.target.postId,jdbcType=CHAR},
-             #{pending}, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
+             #{row.version}, #{pending}, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
         </foreach>
     </insert>
 
@@ -39,15 +39,25 @@
         WHERE event_id=#{id} AND state=#{pending} FOR UPDATE
     </select>
 
-    <insert id="bumpCursor">
+    <insert id="bumpCursors">
         INSERT INTO im_social_outbox(event_id, recipient_id, kind, version, state, created_at)
-        VALUES (#{id}, #{recipient}, #{kind}, 1, #{state}, UTC_TIMESTAMP(3))
+        VALUES
+        <foreach collection="rows" item="row" separator=",">
+            (#{row.id}, #{row.recipient}, #{row.kind}, 1, #{state}, UTC_TIMESTAMP(3))
+        </foreach>
         ON DUPLICATE KEY UPDATE version=version+1
     </insert>
 
-    <select id="getVersion" resultType="long" useCache="false">
-        SELECT version FROM im_social_outbox
-        WHERE recipient_id=#{recipient} AND kind=#{kind} AND head_key=1 AND state=#{state}
+    <select id="allocated" resultType="io.github.xiaotang.novartc.server.mapper.SocialEventMapper$Watermark" useCache="false">
+        SELECT recipient_id AS recipient, kind, version FROM im_social_outbox
+        WHERE head_key=1 AND state=#{state} AND (recipient_id, kind) IN
+        <foreach collection="rows" item="row" open="(" close=")" separator=",">
+            (#{row.recipient}, #{row.kind})
+        </foreach>
+    </select>
+
+    <select id="heads" resultType="io.github.xiaotang.novartc.server.mapper.SocialEventMapper$Head" useCache="false">
+        SELECT kind, version FROM im_social_outbox WHERE recipient_id=#{recipient} AND head_key=1
     </select>
 
     <update id="claim">

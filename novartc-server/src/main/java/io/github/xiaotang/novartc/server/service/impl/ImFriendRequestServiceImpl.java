@@ -33,7 +33,6 @@ public class ImFriendRequestServiceImpl extends ServiceImpl<ImFriendRequestMappe
     private final IImFriendService imFriendService;
     private final IImSingleChatService imSingleChatService;
     private final FriendRequestNotificationService friendRequestNotificationService;
-    private final UserRelationCacheService userRelationCacheService;
     private final MinioUrlResolver minioUrlResolver;
 
     /**
@@ -137,9 +136,8 @@ public class ImFriendRequestServiceImpl extends ServiceImpl<ImFriendRequestMappe
         updateById(entity);
 
         if (targetStatus == FriendRequestStatus.ACCEPTED) {
-            createFriendRelation(entity);
+            imFriendService.establishPair(entity.getRequesterId(), entity.getReceiverId(), entity.getId());
             imSingleChatService.createOrGet(entity.getRequesterId(), entity.getReceiverId());
-            userRelationCacheService.rebuildUserRelationsCachesAfterCommit(List.of(entity.getRequesterId(), entity.getReceiverId()));
         }
 
         ImFriendRequest latest = getById(entity.getId());
@@ -159,29 +157,6 @@ public class ImFriendRequestServiceImpl extends ServiceImpl<ImFriendRequestMappe
             throw ex(ExceptionEnum.FRIEND_REQUEST_PENDING_NOT_ALLOWED);
         }
         return targetStatus;
-    }
-
-    private void createFriendRelation(ImFriendRequest request) {
-        saveFriendRelation(request.getRequesterId(), request.getReceiverId(), request.getId());
-        saveFriendRelation(request.getReceiverId(), request.getRequesterId(), request.getId());
-    }
-
-    private void saveFriendRelation(String userId, String friendId, String sourceRequestId) {
-        long exists = imFriendService.count(new LambdaQueryWrapper<ImFriend>()
-                .eq(ImFriend::getIsDeleted, false)
-                .eq(ImFriend::getUserId, userId)
-                .eq(ImFriend::getFriendId, friendId));
-        if (exists > 0) {
-            return;
-        }
-
-        ImFriend friend = new ImFriend();
-        friend.setId(StringUtil.uuid32());
-        friend.setUserId(userId);
-        friend.setFriendId(friendId);
-        friend.setSourceRequestId(sourceRequestId);
-        friend.setIsDeleted(false);
-        imFriendService.save(friend);
     }
 
     private boolean isFriend(String userId, String targetUserId) {

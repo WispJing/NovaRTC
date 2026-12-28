@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.github.xiaotang.novartc.server.mapper.SocialRelationMapper">
+    <select id="mutualViewers" resultType="string" useCache="false">
+        SELECT a.user_id FROM im_social_friend a
+        JOIN im_social_friend b ON b.user_id=a.user_id
+        WHERE a.friend_id=#{first} AND b.friend_id=#{second}
+        ORDER BY a.user_id
+    </select>
+
+    <select id="canonicalUserId" resultType="string" useCache="false">
+        SELECT id FROM im_user WHERE id=#{id}
+    </select>
+
+    <update id="removePair">
+        UPDATE im_friend SET is_deleted=1
+        WHERE is_deleted=0 AND ((user_id=#{owner} AND friend_id=#{target})
+            OR (user_id=#{target} AND friend_id=#{owner}))
+    </update>
+
+    <!-- (user_id,friend_id) 唯一键包含逻辑删除的行，重新添加时必须恢复旧行。 -->
+    <insert id="establishPair">
+        INSERT INTO im_friend(id,user_id,friend_id,source_request_id,is_deleted)
+        VALUES (#{forward},#{first},#{second},#{requestId},0), (#{reverse},#{second},#{first},#{requestId},0)
+        ON DUPLICATE KEY UPDATE source_request_id=IF(is_deleted=1,#{requestId},source_request_id),is_deleted=0
+    </insert>
+</mapper>

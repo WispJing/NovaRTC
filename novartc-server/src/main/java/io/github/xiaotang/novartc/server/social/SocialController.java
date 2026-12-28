@@ -24,6 +24,7 @@ public class SocialController {
     private final SocialReader reader;
     private final SocialWriter writer;
     private final SocialNotices notices;
+    private final SocialSync sync;
 
     public record Feed(String scene, String profileUserId, String cursor, Integer limit) {
     }
@@ -122,8 +123,8 @@ public class SocialController {
     }
 
     @PostMapping("/sync")
-    public Map<String, Object> sync() {
-        return Map.of(UNREAD, notices.unread(viewer()), LATEST_POST_ID, reader.latest(viewer()));
+    public SocialSync.Snapshot sync(@RequestBody(required = false) SocialSync.Request input) {
+        return sync.snapshot(viewer(), input);
     }
 
     @PostMapping("/preference/set")

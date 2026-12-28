@@ -11,13 +11,22 @@ public interface SocialEventMapper {
     record Target(String recipient, String kind, String postId) {
     }
 
-    record NewEvent(String id, Target target) {
+    record NewEvent(String id, Target target, long version) {
     }
 
     record Enqueue(List<NewEvent> rows, String pending) {
     }
 
-    record Cursor(String id, String recipient, String kind, String state) {
+    record Cursor(String id, String recipient, String kind) {
+    }
+
+    record Allocation(List<Cursor> rows, String state) {
+    }
+
+    record Watermark(String recipient, String kind, long version) {
+    }
+
+    record Head(String kind, long version) {
     }
 
     record Result(Event event, String state, String pending) {
@@ -40,9 +49,11 @@ public interface SocialEventMapper {
 
     Event lockEvent(Lookup lookup);
 
-    int bumpCursor(Cursor cursor);
+    int bumpCursors(Allocation allocation);
 
-    long getVersion(Cursor cursor);
+    List<Watermark> allocated(Allocation allocation);
+
+    List<Head> heads(String recipient);
 
     int claim(Event event);
 

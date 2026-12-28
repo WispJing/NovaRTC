@@ -88,6 +88,7 @@
     </insert>
     <update id="disablePreference">
         UPDATE im_social_preference SET <include refid="preferenceColumn"/> = 0
-        WHERE owner_id=#{viewer} AND target_id=#{target} AND <include refid="preferenceColumn"/> = 1
+        WHERE owner_id=#{viewer} AND target_id=#{target} AND BINARY target_id=BINARY #{target}
+          AND <include refid="preferenceColumn"/> = 1
     </update>
 </mapper>

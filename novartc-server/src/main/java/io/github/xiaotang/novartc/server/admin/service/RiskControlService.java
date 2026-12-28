@@ -16,11 +16,14 @@ import io.github.xiaotang.novartc.server.admin.vo.RiskUserControlVO;
 import io.github.xiaotang.novartc.server.entity.mysql.*;
 import io.github.xiaotang.novartc.server.proto.ChatMessage;
 import io.github.xiaotang.novartc.server.service.*;
+import io.github.xiaotang.novartc.server.social.SocialRelationChanges;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.LinkedHashSet;
@@ -43,6 +46,7 @@ public class RiskControlService {
     private final StringRedisTemplate redisTemplate;
     private final RiskControlCacheService riskControlCacheService;
     private final RiskControlEnforcementService riskControlEnforcementService;
+    private final SocialRelationChanges relations;
 
     public List<RiskUserControlVO> listUserControls() {
         List<RiskUserControl> items = riskUserControlService.list(new LambdaQueryWrapper<RiskUserControl>()
@@ -178,41 +182,32 @@ public class RiskControlService {
         return items.stream().map(item -> toBlacklistVO(item, userMap.get(item.getOwnerUserId()), userMap.get(item.getBlockedUserId()))).toList();
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public RiskBlacklistVO addBlacklist(String operatorUserId, String operatorName, AdminRiskBlacklistRequest request) {
-        validateUser(request.getOwnerUserId());
-        validateUser(request.getBlockedUserId());
+        ImUser owner = validateUser(request.getOwnerUserId());
+        ImUser blocked = validateUser(request.getBlockedUserId());
         RiskBlacklist existing = riskBlacklistService.getOne(new LambdaQueryWrapper<RiskBlacklist>()
-                .eq(RiskBlacklist::getOwnerUserId, request.getOwnerUserId())
-                .eq(RiskBlacklist::getBlockedUserId, request.getBlockedUserId())
+                .eq(RiskBlacklist::getOwnerUserId, owner.getId())
+                .eq(RiskBlacklist::getBlockedUserId, blocked.getId())
                 .eq(RiskBlacklist::getIsDeleted, false)
                 .last("limit 1"));
-        if (existing != null) {
-            existing.setStatus((byte) 1);
-            existing.setReason(request.getReason());
-            existing.setSource(manualBlacklistSource);
-            existing.setOperatorUserId(operatorUserId);
-            existing.setOperatorName(resolveOperatorName(operatorUserId, operatorName));
-            riskBlacklistService.updateById(existing);
-            riskControlCacheService.refreshBlacklistCache(existing.getOwnerUserId());
-            riskControlEnforcementService.forceBlockBlacklistSessions(existing.getOwnerUserId(), existing.getBlockedUserId());
-            return toBlacklistVO(existing, imUserService.selectByUserId(existing.getOwnerUserId()), imUserService.selectByUserId(existing.getBlockedUserId()));
-        }
-        RiskBlacklist entity = new RiskBlacklist();
-        entity.setId(StringUtil.uuid32());
-        entity.setOwnerUserId(request.getOwnerUserId());
-        entity.setBlockedUserId(request.getBlockedUserId());
+        RiskBlacklist entity = existing == null ? new RiskBlacklist() : existing;
+        if (existing == null) entity.setId(StringUtil.uuid32());
+        entity.setOwnerUserId(owner.getId());
+        entity.setBlockedUserId(blocked.getId());
         entity.setSource(manualBlacklistSource);
         entity.setReason(request.getReason());
         entity.setStatus((byte) 1);
         entity.setOperatorUserId(operatorUserId);
         entity.setOperatorName(resolveOperatorName(operatorUserId, operatorName));
         entity.setIsDeleted(false);
-        riskBlacklistService.save(entity);
-        riskControlCacheService.refreshBlacklistCache(entity.getOwnerUserId());
-        riskControlEnforcementService.forceBlockBlacklistSessions(entity.getOwnerUserId(), entity.getBlockedUserId());
-        return toBlacklistVO(entity, imUserService.selectByUserId(entity.getOwnerUserId()), imUserService.selectByUserId(entity.getBlockedUserId()));
+        if (existing == null) riskBlacklistService.save(entity);
+        else riskBlacklistService.updateById(entity);
+        blacklistChanged(owner.getId(), blocked.getId(), true);
+        return toBlacklistVO(entity, owner, blocked);
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void disableBlacklist(String blacklistId) {
         RiskBlacklist entity = riskBlacklistService.getById(blacklistId);
         if (entity == null) {
@@ -220,7 +215,23 @@ public class RiskControlService {
         }
         entity.setStatus((byte) 0);
         riskBlacklistService.updateById(entity);
-        riskControlCacheService.refreshBlacklistCache(entity.getOwnerUserId());
+        blacklistChanged(entity.getOwnerUserId(), entity.getBlockedUserId(), false);
+    }
+
+    private void blacklistChanged(String owner, String blocked, boolean enabled) {
+        relations.changed(owner, blocked);
+        // 半消息预发送失败时关系会回滚，不能提前修改缓存或踢出会话。
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status != STATUS_COMMITTED) return;
+                try {
+                    riskControlCacheService.refreshBlacklistCache(owner);
+                } finally {
+                    if (enabled) riskControlEnforcementService.forceBlockBlacklistSessions(owner, blocked);
+                }
+            }
+        });
     }
 
     public List<RiskLoginAlertVO> listLoginAlerts() {
@@ -360,10 +371,12 @@ public class RiskControlService {
         return item != null && Byte.valueOf((byte) 1).equals(item.getStatus()) && (item.getExpiresAt() == null || item.getExpiresAt().isAfter(Instant.now()));
     }
 
-    private void validateUser(String userId) {
-        if (imUserService.selectByUserId(userId) == null) {
+    private ImUser validateUser(String userId) {
+        ImUser user = imUserService.selectByUserId(userId);
+        if (user == null) {
             throw new BusinessException(ResultCode.PARAM_ERROR);
         }
+        return user;
     }
 
     private void validateGroup(String groupId) {
@@ -461,4 +474,3 @@ public class RiskControlService {
         return operator == null ? null : operator.getUsername();
     }
 }
-

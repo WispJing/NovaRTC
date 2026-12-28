@@ -160,9 +160,4 @@ public class SocialReader {
         var page = pages.finish(scope, rows, limit, key);
         return new Page<>(page.items().stream().map(convert).toList(), page.nextCursor(), page.hasMore());
     }
-
-    public String latest(String viewer) {
-        String latest = timeline.latest(viewer);
-        return latest == null ? EMPTY : latest;
-    }
 }

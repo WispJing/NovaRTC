@@ -3,6 +3,7 @@ package io.github.xiaotang.novartc.server.controller;
 import io.github.xiaotang.novartc.server.config.UserContextHolder;
 import io.github.xiaotang.novartc.server.dto.*;
 import io.github.xiaotang.novartc.server.service.ContactService;
+import io.github.xiaotang.novartc.server.service.IImFriendService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -18,7 +19,18 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/contact")
 public class ContactController {
+    private static final String REMOVE_FRIEND = "/friend/remove";
     private final ContactService contactService;
+    private final IImFriendService friendService;
+
+    public record RemoveFriendRequest(String targetUserId) {
+    }
+
+    /** 只解除当前登录用户的好友关系，不删除会话记录。 */
+    @PostMapping(REMOVE_FRIEND)
+    public void removeFriend(@RequestBody RemoveFriendRequest request) {
+        friendService.removePair(UserContextHolder.getUserId(), request.targetUserId());
+    }
 
     /**
      * 查询当前登录用户的联系人列表。
